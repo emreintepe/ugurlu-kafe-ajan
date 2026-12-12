@@ -117,6 +117,109 @@ function Yedek-Al {
         Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-45) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# ---------- bilgisayar sağlığı ----------
+# 5 dakikada bir "nabız": PanCafe çalışıyor mu, internet var mı → veri\saglik.csv (zaman;pancafe;internet)
+function Internet-Var {
+    foreach ($h in '1.1.1.1', '8.8.8.8') {
+        $c = New-Object Net.Sockets.TcpClient
+        try { if ($c.ConnectAsync($h, 443).Wait(3000) -and $c.Connected) { return $true } } catch {} finally { $c.Close() }
+    }
+    return $false
+}
+function Nabiz {
+    $pc = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
+    ("{0:yyyy-MM-dd HH:mm};{1};{2}" -f (Get-Date), [int]$pc, [int](Internet-Var)) | Out-File (Join-Path $VERI 'saglik.csv') -Append -Encoding ascii
+}
+function Nabiz-Gorevi {     # yoksa kur (Deep Freeze çözülmüşken kurulur; güncellemeyle gelen kurulumlarda da kendini ekler)
+    schtasks /Query /TN 'UgurluKafe\Nabiz' 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        $k = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$KOK\ajan.ps1`" nabiz"
+        schtasks /Create /TN 'UgurluKafe\Nabiz' /SC MINUTE /MO 5 /RU SYSTEM /TR $k /F | Out-Null
+        Log 'nabız görevi kuruldu'
+    }
+}
+function Diskler {
+    Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object {
+        [pscustomobject]@{ ad = $_.DeviceID; bos_gb = [math]::Round($_.FreeSpace / 1GB, 1); oran = [math]::Round(100 * $_.FreeSpace / [math]::Max($_.Size, 1)) }
+    }
+}
+function Sure($dk) { if ($dk -ge 60) { '{0} sa {1} dk' -f [math]::Floor($dk / 60), ($dk % 60) } else { "$dk dk" } }
+function Saglik-Gun($tarih) {
+    $s = [pscustomobject]@{ olcum = 0; ilk = $null; son = $null; pancafe_kapali = 0; internet_yok = 0; kapanma = @(); acilis = @() }
+    $p = Join-Path $VERI 'saglik.csv'
+    if (Test-Path $p) {
+        $l = @(Get-Content $p | Where-Object { $_ -like "$tarih *" } | Sort-Object)
+        $s.olcum = $l.Count
+        if ($l.Count) { $s.ilk = $l[0].Substring(11, 5); $s.son = $l[-1].Substring(11, 5) }
+        foreach ($x in $l) { $f = $x -split ';'; if ($f[1] -eq '0') { $s.pancafe_kapali += 5 }; if ($f[2] -eq '0') { $s.internet_yok += 5 } }
+    }
+    try {
+        $bas = [datetime]::ParseExact($tarih, 'yyyy-MM-dd', $null)
+        Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 6008, 6005; StartTime = $bas; EndTime = $bas.AddDays(1) } -ErrorAction Stop | Sort-Object TimeCreated | ForEach-Object {
+            if ($_.Id -eq 6005) { $s.acilis += $_.TimeCreated.ToString('HH:mm') } else { $s.kapanma += $_.TimeCreated.ToString('HH:mm') }
+        }
+    } catch {}
+    $s.kapanma = @($s.kapanma | Select-Object -Unique)
+    return $s
+}
+function Saglik-Html($tarih) {
+    $s = Saglik-Gun $tarih; $u = @()
+    $h = "<div style='margin:8px 12px 0;font-weight:bold;color:#1e73be'>Bilgisayar</div><table style='margin:2px 12px;border-collapse:collapse'>"
+    if ($s.olcum) {
+        $h += Satir 'Açık olduğu saatler' ($s.ilk + ' – ' + $s.son)
+        $h += Satir 'PanCafe kapalı kaldı' $(if ($s.pancafe_kapali) { Sure $s.pancafe_kapali } else { 'hiç' }) $(if ($s.pancafe_kapali -ge 30) { '#c0392b' } else { '#222' })
+        $h += Satir 'İnternet kesintisi' $(if ($s.internet_yok) { Sure $s.internet_yok } else { 'yok' }) $(if ($s.internet_yok -ge 30) { '#c0392b' } else { '#222' })
+    } else { $h += Satir 'Ölçüm' 'yok (bilgisayar kapalıydı ya da ajan çalışmadı)' '#c0392b' }
+    if ($s.acilis.Count) { $h += Satir 'Açılış' ($s.acilis -join ', ') }
+    if ($s.kapanma.Count) { $u += ('Beklenmedik kapanma (elektrik / tuşla kapatma): ' + ($s.kapanma -join ', ')) }
+    foreach ($d in Diskler) {
+        $kritik = $d.oran -lt 10 -or $d.bos_gb -lt 5
+        $h += Satir ("Disk " + $d.ad + " boş") (([decimal]$d.bos_gb).ToString('N1', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + " GB (%" + $d.oran + ")") $(if ($kritik) { '#c0392b' } else { '#222' })
+        if ($kritik) { $u += ("Disk " + $d.ad + " dolmak üzere.") }
+    }
+    $by = Durum 'bulut'
+    $h += Satir 'Son bulut yedeği' $(if ($by) { $by } else { 'henüz yok' })
+    $h += '</table>'
+    if ($u.Count) { $h += "<div style='margin:4px 12px;color:#c0392b'>" + (($u | ForEach-Object { '⚠ ' + [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + '</div>' }
+    return $h
+}
+
+# ---------- bulut yedeği (günlük; rapor gönderen Gmail'e kendine, zip) ----------
+$PARCA = 18MB      # Gmail eki sınırı 25 MB; base64 şişmesi payı
+function Bulut-Yedek($tarih) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $k = PanCafe-Klasor
+    if (-not $k) { Log 'bulut yedeği: PanCafe klasörü yok'; return }
+    $gecici = Join-Path $VERI 'bulut'; Remove-Item $gecici -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $gecici | Out-Null
+    $zip = Join-Path $gecici ("pancafe-yedek-$tarih.zip")
+    $z = [IO.Compression.ZipFile]::Open($zip, 'Create'); $adet = 0
+    try {
+        Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $ATLA -and $_.FullName -notmatch '\\UgurluKafe\\' } | ForEach-Object {
+            try {
+                $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+                try { $e = $z.CreateEntry($_.FullName.Substring($k.Length).TrimStart('\'), 'Optimal'); $es = $e.Open(); try { $fs.CopyTo($es) } finally { $es.Close() } } finally { $fs.Close() }
+                $adet++
+            } catch { Log ("bulut yedeği atlandı: " + $_.FullName) }
+        }
+        # Z kayıtları da yedeğe
+        $zc = Join-Path $VERI 'z.csv'; if (Test-Path $zc) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $zc, '_ugurlu\z.csv') }
+    } finally { $z.Dispose() }
+    $boy = (Get-Item $zip).Length
+    $parcalar = @()
+    if ($boy -le $PARCA) { $parcalar = @($zip) } else {
+        $in = [IO.File]::OpenRead($zip); $buf = New-Object byte[] $PARCA; $i = 0
+        try { while (($n = $in.Read($buf, 0, $PARCA)) -gt 0) { $i++; $pp = "$zip.{0:000}" -f $i; $o = [IO.File]::Create($pp); $o.Write($buf, 0, $n); $o.Close(); $parcalar += $pp } } finally { $in.Close() }
+    }
+    $a = Ayar; $j = 0
+    foreach ($pp in $parcalar) {
+        $j++
+        $not = if ($parcalar.Count -gt 1) { "<p>Parçalı yedek. Geri açmak için bütün parçaları indirip komut isteminde: <code>copy /b pancafe-yedek-$tarih.zip.001+pancafe-yedek-$tarih.zip.002 ... pancafe-yedek-$tarih.zip</code></p>" } else { '' }
+        Eposta $a.smtp.kullanici ($a.kafe + " · yedek $tarih ($j/" + $parcalar.Count + ")") ("<p style='font-family:Segoe UI'>PanCafe veri yedeği, $adet dosya, " + [math]::Round($boy / 1MB, 1) + " MB.</p>$not") @($pp)
+    }
+    Remove-Item $gecici -Recurse -Force -ErrorAction SilentlyContinue
+    Durum 'bulut' ("$tarih · " + [math]::Round($boy / 1MB, 1) + ' MB')
+}
+
 # ---------- kendini güncelleme ----------
 function Guncelle {
     $url = (Ayar).guncelleme_url
@@ -191,6 +294,7 @@ function Gun-Html($o) {
     if (Test-Path $kucul) { Get-Content $kucul -Encoding UTF8 | Where-Object { $_ -like ($o.tarih + '*') } | ForEach-Object { $uyari += ('PanCafe veri dosyası küçüldü (silme olabilir): ' + ($_ -split ';', 2)[1]) } }
     if (-not $pc) { $uyari += 'PanCafe rakamları ve silme kontrolü, PanCafe veri biçimi çözülünce otomatik başlayacak. Veri kopyaları şimdiden saatlik alınıyor.' }
     if ($uyari.Count) { $h += "<div style='margin:4px 12px;color:#c0392b'>" + (($uyari | ForEach-Object { '⚠ ' + [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + '</div>' }
+    try { $h += Saglik-Html $o.tarih } catch { Log ("sağlık bölümü: " + $_.Exception.Message) }
     $h += "<div style='margin:10px 12px;color:#999;font-size:11px'>Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</div></div>"
     return $h
 }
@@ -261,13 +365,25 @@ try {
         'kesif'  { Kesif }
         'rapor'  { Gunluk-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }) }
         'ay'     { Aylik-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddMonths(-1).ToString('yyyy-MM') }) }
+        'nabiz'  { Nabiz }
+        'yedek'  { Bulut-Yedek $(if ($Arg) { $Arg } else { (Get-Date).ToString('yyyy-MM-dd') }) }
         'saatlik' {
             try { Guncelle } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
+            try { Nabiz-Gorevi } catch { Log ("nabız görevi: " + $_.Exception.Message) }
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
-            if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) { Gunluk-Rapor $dun; Durum 'gunluk' $dun }
+            if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
+                try { Bulut-Yedek $dun } catch { Log ("bulut yedeği: " + $_.Exception.Message) }   # önce yedek: rapor "son yedek" satırını güncel gösterir
+                Gunluk-Rapor $dun; Durum 'gunluk' $dun
+            }
+            # disk dolmak üzereyse günde bir anında uyarı
+            $dolu = @(Diskler | Where-Object { $_.oran -lt 10 -or $_.bos_gb -lt 5 })
+            if ($dolu.Count -and (Durum 'disk-uyari') -ne $simdi.ToString('yyyy-MM-dd')) {
+                Eposta $a.alicilar ($a.kafe + ' · UYARI disk dolmak üzere') ("<p style='font-family:Segoe UI'>" + (($dolu | ForEach-Object { "Disk " + $_.ad + ": " + ([decimal]$_.bos_gb).ToString('N1', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + " GB boş (%" + $_.oran + ")" }) -join '<br>') + "</p>")
+                Durum 'disk-uyari' ($simdi.ToString('yyyy-MM-dd'))
+            }
             $gecenAy = $simdi.AddMonths(-1).ToString('yyyy-MM')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'aylik') -ne $gecenAy) { Aylik-Rapor $gecenAy; Durum 'aylik' $gecenAy }
             Durum 'son-calisma' ($simdi.ToString('s'))
