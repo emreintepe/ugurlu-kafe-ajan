@@ -1,0 +1,18 @@
+{
+    "surum":  4,
+    "tarih":  "2026-12-12T22:46:00",
+    "dosyalar":  [
+                     {
+                         "ad":  "ajan.ps1",
+                         "sha256":  "42DB74AE76A9962C482FAB525A2E80D9EFAE4D1F417359072A67C6E6F8AA2BB1"
+                     },
+                     {
+                         "ad":  "pancafe.ps1",
+                         "sha256":  "B2FF0650EC482F0A197E9E0555B3AC6F0C660554577DE4C24A3A764D76190A36"
+                     },
+                     {
+                         "ad":  "zform.ps1",
+                         "sha256":  "69E65EB39490F24105402060F0B143DDBCE05E0180E2C317C28A04804EB7E894"
+                     }
+                 ]
+}

@@ -1,0 +1,276 @@
+﻿# Uğurlu Kafe ajanı — ana betik. PowerShell 5 (Windows 10/11'de hazır), ek program gerekmez.
+#   ajan.ps1 saatlik   → PanCafe veri kopyası + güncelleme + zamanı gelen raporlar (Görev Zamanlayıcı her saat)
+#   ajan.ps1 kesif     → PanCafe keşfi, teknik alıcıya e-posta
+#   ajan.ps1 rapor [YYYY-AA-GG]  → o günün raporunu hemen gönder (deneme)
+#   ajan.ps1 ay [YYYY-AA]        → aylık raporu hemen gönder
+#   ajan.ps1 sifre     → e-posta uygulama şifresini (yeniden) kaydet
+# Hiçbir zaman PanCafe'ye yazmaz; veri dosyalarını yalnız okur ve kopyalar.
+param([string]$Islem = 'saatlik', [string]$Arg = '')
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Kök = bu betiğin klasörü (Deep Freeze'li bilgisayarda donmayan sürücüde durur)
+$KOK = if ($env:UGURLU_KOK) { $env:UGURLU_KOK } else { Split-Path -Parent $PSCommandPath }
+$VERI = Join-Path $KOK 'veri'
+$SURUM_DOSYA = Join-Path $KOK 'surum.txt'
+$GUNLUK = Join-Path $VERI 'ajan.log'
+# Güncellemeler yalnız bu açık anahtarla imzalıysa kurulur (özel anahtar Emre'nin bilgisayarında).
+$ACIK_ANAHTAR = '<RSAKeyValue><Modulus>pNfdC3t56uVSJcAVt9iE5USJNwXJfTwS0Cw1hjZU/Gbs2GzPkve0e+x4cV2vkHYw3QINJVbbJM48MHM4dHPL54jbtf6C2pBhzeJlAimI0odK9Q91TEZ7DHTZrVHzgj8sK84+d8clumfGAV5jnWmth8z4yxf7CUG+HpYtYVngPubGhOAe5HHN7eB148JlXXPS/n9QTs+XU5Ly3P15ZlvVXatytAmk+8cQ3OS5xfoIhqFyj3i03JJmhn3bxfZECQpg43O9Zgmsq7w49Ycs1o5fHI4zYnawZsOahVHJEHnG/ZYwAxjwh/P+DaDcpfqqphWF+mdjS223tEYynGlGGfNSnZA7wU3QJfVo64F0VUDAYalSJzUu1rDwRS6We9R1KNMQBmBpcPRdnVgs9eW7EDevbdxZptlbg7z5Tlqvu/Y9Zpnt66Ih7C3AsfhFRGH64LA22kpESbRTMqoF5HyHMdDaFTqT3mIkKPwzqYpzkKPzKt+9UB7UxglBHzgQVRf3QB7N</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+
+New-Item -ItemType Directory -Force $VERI | Out-Null
+function Log($m) { try { ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $m) | Out-File $GUNLUK -Append -Encoding utf8 } catch {} }
+function Ayar { Get-Content (Join-Path $KOK 'ayar.json') -Raw -Encoding UTF8 | ConvertFrom-Json }
+function Surum { if (Test-Path $SURUM_DOSYA) { [int](Get-Content $SURUM_DOSYA -Raw).Trim() } else { 0 } }
+function Durum($ad, $deger) {       # küçük durum bayrakları (son rapor günü vb.)
+    $p = Join-Path $VERI ("durum-" + $ad + ".txt")
+    if ($PSBoundParameters.ContainsKey('deger')) { $deger | Out-File $p -Encoding utf8 } elseif (Test-Path $p) { (Get-Content $p -Raw).Trim() } else { '' }
+}
+
+# ---------- e-posta ----------
+Add-Type -AssemblyName System.Security
+function Sifre-Kaydet($duz) {
+    $b = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($duz), $null, 'LocalMachine')
+    [IO.File]::WriteAllBytes((Join-Path $KOK 'sifre.bin'), $b)
+}
+function Sifre-Oku {
+    $b = [IO.File]::ReadAllBytes((Join-Path $KOK 'sifre.bin'))
+    [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($b, $null, 'LocalMachine'))
+}
+function Eposta($alicilar, $konu, $html, $ekler = @()) {
+    $a = Ayar
+    $kimlik = New-Object Management.Automation.PSCredential($a.smtp.kullanici, (ConvertTo-SecureString (Sifre-Oku) -AsPlainText -Force))
+    $p = @{ From = $a.smtp.kullanici; To = @($alicilar); Subject = $konu; Body = $html; BodyAsHtml = $true
+            SmtpServer = $a.smtp.sunucu; Port = [int]$a.smtp.port; UseSsl = $true; Credential = $kimlik; Encoding = [Text.Encoding]::UTF8 }
+    if (@($ekler).Count) { $p.Attachments = @($ekler) }
+    Send-MailMessage @p
+    Log ("e-posta gitti: " + $konu)
+}
+
+# ---------- tutar biçimi ----------
+function TL($x) {
+    if ($null -eq $x -or ($x -is [string] -and $x.Trim() -eq '')) { return '—' }
+    $t = ([decimal]$x).ToString('N2', [Globalization.CultureInfo]::GetCultureInfo('tr-TR'))
+    if ($t.EndsWith(',00')) { $t = $t.Substring(0, $t.Length - 3) }
+    return $t + ' ₺'
+}
+
+# ---------- Z raporu kayıtları (Z ekranı yazar) ----------
+function Z-Kayitlari {
+    $p = Join-Path $VERI 'z.csv'
+    if (Test-Path $p) { @(Import-Csv $p -Encoding UTF8) } else { @() }
+}
+function Z-Gun($tarih) {      # o günün son girişi + kaç kez düzeltildiği
+    $l = @(Z-Kayitlari | Where-Object { $_.tarih -eq $tarih })
+    if (-not $l.Count) { return $null }
+    $son = $l[-1]; $son | Add-Member -NotePropertyName duzeltme -NotePropertyValue ($l.Count - 1) -Force
+    return $son
+}
+
+# ---------- PanCafe (okuyucu pancafe.ps1'de; keşiften sonra güncellemeyle gelir) ----------
+. (Join-Path $KOK 'pancafe.ps1')
+
+function PanCafe-Klasor {
+    $a = Ayar
+    if ($a.pancafe_klasor -and (Test-Path $a.pancafe_klasor)) { return (Get-Item $a.pancafe_klasor).FullName.TrimEnd('\') }
+    $s = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' -and $_.Path } | Select-Object -First 1
+    if ($s) { return (Split-Path $s.Path -Parent) }
+    foreach ($k in 'C:\Program Files (x86)', 'C:\Program Files', 'C:\') {
+        $d = Get-ChildItem $k -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Pan' } |
+             ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter 'pncserver*.exe' -ErrorAction SilentlyContinue } | Select-Object -First 1
+        if ($d) { return $d.DirectoryName }
+    }
+    return $null
+}
+
+# ---------- saatlik veri kopyası (silinen kayıtların kanıtı) ----------
+$ATLA = '\.(exe|dll|ocx|chm|ico|png|jpe?g|gif|bmp|wav|mp3|ttf|manifest|cab|msi|zip|lnk|log)$'
+function Yedek-Al {
+    $k = PanCafe-Klasor
+    if (-not $k) { Log 'PanCafe klasörü bulunamadı, kopya alınmadı'; return }
+    $hedef = Join-Path $VERI ('yedek\' + (Get-Date -Format 'yyyyMMdd-HH'))
+    $ozetDosya = Join-Path $VERI 'yedek-ozet.csv'
+    $onceki = @{}
+    if (Test-Path $ozetDosya) { Import-Csv $ozetDosya -Encoding UTF8 | ForEach-Object { $onceki[$_.dosya] = $_ } }
+    $sha = [Security.Cryptography.SHA256]::Create(); $yeni = @(); $uyari = @()
+    Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $ATLA -and $_.FullName -notmatch '\\UgurluKafe\\' } | ForEach-Object {
+        $f = $_
+        try {
+            $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+            try { $ms = New-Object IO.MemoryStream; $fs.CopyTo($ms) } finally { $fs.Close() }
+            $bayt = $ms.ToArray(); $h = ([BitConverter]::ToString($sha.ComputeHash($bayt))).Replace('-', '')
+            $goreli = $f.FullName.Substring($k.Length).TrimStart('\')
+            $o = $onceki[$goreli]
+            if (-not $o -or $o.sha256 -ne $h) {
+                $yol = Join-Path $hedef $goreli; New-Item -ItemType Directory -Force (Split-Path $yol -Parent) | Out-Null
+                [IO.File]::WriteAllBytes($yol, $bayt)
+                if ($o -and [int64]$bayt.Length -lt [int64]$o.boyut) {
+                    $uyari += ("{0} küçüldü: {1:N0} → {2:N0} bayt" -f $goreli, [int64]$o.boyut, $bayt.Length)
+                }
+            }
+            $yeni += [pscustomobject]@{ dosya = $goreli; boyut = $bayt.Length; sha256 = $h; zaman = (Get-Date -Format s) }
+        } catch { Log ("kopyalanamadı: " + $f.FullName + " — " + $_.Exception.Message) }
+    }
+    if ($yeni.Count) { $yeni | Export-Csv $ozetDosya -NoTypeInformation -Encoding UTF8 }
+    foreach ($u in $uyari) { ("{0:s};{1}" -f (Get-Date), $u) | Out-File (Join-Path $VERI 'kuculme.txt') -Append -Encoding utf8; Log ("UYARI " + $u) }
+    # 45 günden eski kopyaları sil
+    Get-ChildItem (Join-Path $VERI 'yedek') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-45) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ---------- kendini güncelleme ----------
+function Guncelle {
+    $url = (Ayar).guncelleme_url
+    if (-not $url) { return }
+    $url = $url.TrimEnd('/'); $q = if ($url -like 'http*') { '?t=' + [DateTime]::UtcNow.Ticks } else { '' }
+    $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8
+    $ham = $wc.DownloadData("$url/guncelleme.json" + $q)
+    $imza = [Convert]::FromBase64String(($wc.DownloadString("$url/guncelleme.json.sig" + $q)).Trim())
+    $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider; $rsa.FromXmlString($ACIK_ANAHTAR)
+    if (-not $rsa.VerifyData($ham, 'SHA256', $imza)) { Log 'GÜNCELLEME REDDEDİLDİ: imza tutmuyor'; return }
+    $g = [Text.Encoding]::UTF8.GetString($ham) | ConvertFrom-Json
+    if ([int]$g.surum -le (Surum)) { return }
+    $sha = [Security.Cryptography.SHA256]::Create(); $gecici = Join-Path $VERI 'guncelleme'
+    Remove-Item $gecici -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $gecici | Out-Null
+    foreach ($d in $g.dosyalar) {
+        if ($d.ad -notmatch '^[A-Za-z0-9_\-]+\.(ps1|json|cmd)$') { Log ("GÜNCELLEME REDDEDİLDİ: geçersiz dosya adı " + $d.ad); return }
+        $b = $wc.DownloadData("$url/" + $d.ad + $q)
+        if (([BitConverter]::ToString($sha.ComputeHash($b))).Replace('-', '') -ne $d.sha256.ToUpper()) { Log ("GÜNCELLEME REDDEDİLDİ: özet tutmuyor " + $d.ad); return }
+        [IO.File]::WriteAllBytes((Join-Path $gecici $d.ad), $b)
+    }
+    foreach ($d in $g.dosyalar) {
+        if ($d.ad -eq 'ayar.json') { continue }                  # ayar yerinde kalır
+        Copy-Item (Join-Path $gecici $d.ad) (Join-Path $KOK $d.ad) -Force
+    }
+    [string]$g.surum | Out-File $SURUM_DOSYA -Encoding ascii
+    Log ("güncellendi: sürüm " + $g.surum)
+}
+
+# ---------- raporlar ----------
+$STIL = 'font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222'
+function Satir($ad, $deger, $renk = '#222', $kalin = $false) {
+    $w = if ($kalin) { 'font-weight:bold;' } else { '' }
+    "<tr><td style='padding:3px 16px 3px 0;color:#555'>$ad</td><td style='padding:3px 0;text-align:right;$w color:$renk'>$deger</td></tr>"
+}
+function Gun-Ozeti($tarih) {
+    $z = Z-Gun $tarih
+    $pc = $null; try { $pc = PanCafe-Gun $tarih } catch { Log ("PanCafe okunamadı: " + $_.Exception.Message) }
+    $sil = @(); try { $sil = @(PanCafe-Silinenler $tarih) } catch { Log ("silme kontrolü: " + $_.Exception.Message) }
+    [pscustomobject]@{ tarih = $tarih; z = $z; pc = $pc; silinen = $sil }
+}
+function Gun-Html($o) {
+    $z = $o.z; $pc = $o.pc; $t = [datetime]::ParseExact($o.tarih, 'yyyy-MM-dd', $null)
+    $h = "<div style='$STIL'><div style='background:#1e73be;color:#fff;padding:8px 12px;font-size:16px;font-weight:bold'>" +
+         (Ayar).kafe + " · " + $t.ToString('dd.MM.yyyy dddd', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + "</div><table style='margin:8px 12px;border-collapse:collapse'>"
+    if ($pc) {
+        $h += Satir 'PanCafe toplam' (TL $pc.toplam) '#222' $true
+        $h += Satir '&nbsp;&nbsp;bilgisayar / sipariş' ((TL $pc.bilgisayar) + ' / ' + (TL $pc.siparis))
+        $h += Satir '&nbsp;&nbsp;PanCafe nakit / kart' ((TL $pc.nakit) + ' / ' + (TL $pc.kart))
+        if ($null -ne $pc.iskonto) { $h += Satir '&nbsp;&nbsp;indirim' (TL $pc.iskonto) }
+    } else { $h += Satir 'PanCafe toplam' 'henüz okunmuyor' '#999' }
+    if ($z) {
+        $h += Satir 'Yazar kasa (Z)' (TL $z.toplam) '#222' $true
+        $h += Satir '&nbsp;&nbsp;internet / gıda' ((TL $z.internet) + ' / ' + (TL $z.gida))
+        $h += Satir '&nbsp;&nbsp;kart / nakit' ((TL $z.kart) + ' / ' + (TL $z.nakit))
+        $h += Satir '&nbsp;&nbsp;Z no · fiş' ($z.z_no + ' · ' + $z.fis_adedi)
+    } else { $h += Satir 'Yazar kasa (Z)' 'GİRİLMEDİ' '#c0392b' $true }
+    if ($pc -and $z) {
+        $fissiz = [decimal]$pc.toplam - [decimal]$z.toplam
+        $h += "<tr><td colspan=2><hr style='border:0;border-top:1px solid #ddd'></td></tr>"
+        $h += Satir 'Fişsiz kalan' (TL $fissiz) ($(if ($fissiz -gt 1) { '#c0392b' } else { '#2e9e5b' })) $true
+        $h += Satir 'Kasada nakit olmalı' (TL ([decimal]$pc.toplam - [decimal]$z.kart)) '#1e73be' $true
+    }
+    $h += '</table>'
+    $uyari = @()
+    if (-not $z) { $uyari += 'Z raporu girilmedi.' }
+    elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
+    if ($z -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
+    if ($z -and [math]::Abs([decimal]$z.kart + [decimal]$z.nakit - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: kart + nakit, toplamı tutmuyor.' }
+    if ($pc -and $z -and [decimal]$pc.kart -eq 0 -and [decimal]$z.kart -gt 0) { $uyari += 'PanCafe kart tahsilatını nakit yazıyor.' }
+    foreach ($s in $o.silinen) { $uyari += ('Silinen / değiştirilen kayıt: ' + $s) }
+    $kucul = Join-Path $VERI 'kuculme.txt'
+    if (Test-Path $kucul) { Get-Content $kucul -Encoding UTF8 | Where-Object { $_ -like ($o.tarih + '*') } | ForEach-Object { $uyari += ('PanCafe veri dosyası küçüldü (silme olabilir): ' + ($_ -split ';', 2)[1]) } }
+    if (-not $pc) { $uyari += 'PanCafe rakamları ve silme kontrolü, PanCafe veri biçimi çözülünce otomatik başlayacak. Veri kopyaları şimdiden saatlik alınıyor.' }
+    if ($uyari.Count) { $h += "<div style='margin:4px 12px;color:#c0392b'>" + (($uyari | ForEach-Object { '⚠ ' + [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + '</div>' }
+    $h += "<div style='margin:10px 12px;color:#999;font-size:11px'>Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</div></div>"
+    return $h
+}
+function Gunluk-Rapor($tarih) {
+    $o = Gun-Ozeti $tarih; $a = Ayar
+    $fis = if ($o.pc -and $o.z) { ' · fişsiz ' + (TL ([decimal]$o.pc.toplam - [decimal]$o.z.toplam)) } elseif (-not $o.z) { ' · Z GİRİLMEDİ' } else { '' }
+    Eposta $a.alicilar ($a.kafe + ' · ' + ([datetime]$tarih).ToString('dd.MM.yyyy') + ' günlük rapor' + $fis) (Gun-Html $o)
+}
+function Aylik-Rapor($ay) {      # $ay = 'YYYY-MM'
+    $a = Ayar; $bas = [datetime]::ParseExact($ay + '-01', 'yyyy-MM-dd', $null)
+    $sat = ''; $tz = 0; $tp = 0; $tk = 0; $girilmeyen = 0
+    for ($g = $bas; $g -lt $bas.AddMonths(1); $g = $g.AddDays(1)) {
+        $o = Gun-Ozeti $g.ToString('yyyy-MM-dd')
+        $zt = if ($o.z) { [decimal]$o.z.toplam } else { $null }; $pt = if ($o.pc) { [decimal]$o.pc.toplam } else { $null }
+        if ($zt) { $tz += $zt; $tk += [decimal]$o.z.kart } else { $girilmeyen++ }; if ($pt) { $tp += $pt }
+        $fz = if ($null -ne $zt -and $null -ne $pt) { TL ($pt - $zt) } else { '—' }
+        $sat += "<tr><td>" + $g.ToString('dd.MM ddd', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + "</td><td align=right>" + (TL $pt) + "</td><td align=right>" + (TL $zt) + "</td><td align=right>" + $(if ($o.z) { TL $o.z.kart } else { '—' }) + "</td><td align=right>$fz</td><td>" + $(if ($o.silinen.Count) { [string]$o.silinen.Count + ' silinen' } else { '' }) + "</td></tr>"
+    }
+    $h = "<div style='$STIL'><h3 style='color:#1e73be'>" + $a.kafe + " · " + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + " aylık rapor</h3>" +
+         "<table cellpadding=4 style='border-collapse:collapse'><tr style='background:#f2f4f7'><th align=left>Gün</th><th>PanCafe</th><th>Z toplam</th><th>Z kart</th><th>Fişsiz</th><th></th></tr>$sat" +
+         "<tr style='font-weight:bold;border-top:2px solid #1e73be'><td>Toplam</td><td align=right>" + (TL $tp) + "</td><td align=right>" + (TL $tz) + "</td><td align=right>" + (TL $tk) + "</td><td align=right>" + $(if ($tp) { TL ($tp - $tz) } else { '—' }) + "</td><td></td></tr></table>" +
+         "<p>Z girilmeyen gün: $girilmeyen</p><p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + "</p></div>"
+    Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + ' aylık rapor') $h
+}
+
+# ---------- keşif ----------
+function Kesif {
+    $c = New-Object Text.StringBuilder
+    function K($m) { [void]$c.AppendLine($m) }
+    K ("Keşif · " + (Get-Date) + " · " + $env:COMPUTERNAME + " · " + [Environment]::OSVersion.VersionString + " · PS " + $PSVersionTable.PSVersion)
+    $k = PanCafe-Klasor; K ("PanCafe klasörü: " + $k)
+    K "`n== Süreçler =="
+    Get-Process | Where-Object { $_.ProcessName -match 'pnc|pan' } | ForEach-Object { K ("{0} pid={1} {2}" -f $_.ProcessName, $_.Id, $_.Path) }
+    if ($k) {
+        K "`n== Dosyalar (en büyük 300) =="
+        Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending | Select-Object -First 300 |
+            ForEach-Object { K ("{0,12:N0}  {1:yyyy-MM-dd HH:mm}  {2}" -f $_.Length, $_.LastWriteTime, $_.FullName.Substring($k.Length)) }
+        K "`n== Veri dosyası imzaları (ilk 32 bayt) =="
+        Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $ATLA } | Select-Object -First 80 | ForEach-Object {
+            try { $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete'); $b = New-Object byte[] 32; $n = $fs.Read($b, 0, 32); $fs.Close()
+                  $asc = -join ($b[0..($n - 1)] | ForEach-Object { if ($_ -ge 32 -and $_ -lt 127) { [char]$_ } else { '.' } })
+                  K ("{0}`n    {1}  {2}" -f $_.FullName.Substring($k.Length), (($b[0..($n - 1)] | ForEach-Object { $_.ToString('X2') }) -join ' '), $asc) } catch { K ($_.FullName + ' okunamadı') }
+        }
+        K "`n== Yapılandırma dosyaları (ini/xml/config/json, ilk 60 satır; şifre satırları gizli) =="
+        Get-ChildItem $k -Recurse -File -Include *.ini, *.xml, *.config, *.json, *.cfg -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 200KB } | Select-Object -First 15 | ForEach-Object {
+            K ("--- " + $_.FullName.Substring($k.Length))
+            Get-Content $_.FullName -TotalCount 60 -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '(?i)pass|şifre|sifre|pwd|key|token') { K '    [gizlendi]' } else { K ('    ' + $_) } }
+        }
+        K "`n== PanCafe sürecinin yüklediği kitaplıklar =="
+        Get-Process | Where-Object { $_.ProcessName -match '^pnc' } | ForEach-Object { $p = $_; try { $p.Modules | Where-Object { $_.FileName -notmatch '\\Windows\\' } | ForEach-Object { K ($p.ProcessName + ': ' + $_.FileName) } } catch { K ($p.ProcessName + ': modüller okunamadı') } }
+    }
+    K "`n== Veritabanı servisleri =="
+    Get-Service | Where-Object { $_.Name -match 'sql|firebird|mysql|maria|postgres|interbase' } | ForEach-Object { K ("{0} [{1}] {2}" -f $_.Name, $_.Status, $_.DisplayName) }
+    K "`n== Kurulu programlar =="
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+        ForEach-Object { Get-ItemProperty $_ -ErrorAction SilentlyContinue } | Where-Object { $_.DisplayName -match 'SQL|Firebird|MySQL|Pan|Access|ODBC|POS|Hugin|Beko|Ingenico|Pavo|Token|Profilo|Vera' } |
+        ForEach-Object { K ("{0} {1}" -f $_.DisplayName, $_.DisplayVersion) }
+    K "`n== Dinlenen bağlantı noktaları =="
+    netstat -ano | Select-String 'LISTENING' | ForEach-Object { K $_.Line.Trim() }
+    $dosya = Join-Path $VERI 'kesif.txt'; $c.ToString() | Out-File $dosya -Encoding utf8
+    Eposta (Ayar).teknik_alici ((Ayar).kafe + ' · PanCafe keşif sonucu') "<p>Keşif dosyası ekte.</p>" @($dosya)
+}
+
+# ---------- akış ----------
+try {
+    switch ($Islem) {
+        'sifre'  { $s = Read-Host 'E-posta uygulama şifresi'; Sifre-Kaydet $s.Replace(' ', ''); 'Kaydedildi.' }
+        'kesif'  { Kesif }
+        'rapor'  { Gunluk-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }) }
+        'ay'     { Aylik-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddMonths(-1).ToString('yyyy-MM') }) }
+        'saatlik' {
+            try { Guncelle } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
+            try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
+            $a = Ayar; $simdi = Get-Date
+            if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
+            $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
+            if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) { Gunluk-Rapor $dun; Durum 'gunluk' $dun }
+            $gecenAy = $simdi.AddMonths(-1).ToString('yyyy-MM')
+            if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'aylik') -ne $gecenAy) { Aylik-Rapor $gecenAy; Durum 'aylik' $gecenAy }
+            Durum 'son-calisma' ($simdi.ToString('s'))
+        }
+    }
+} catch { Log ("HATA [" + $Islem + "] " + $_.Exception.Message); throw }
