@@ -483,8 +483,8 @@ function FB-Sorgu($sql, $sure = 120) {
     $pr = [Diagnostics.Process]::Start($pi); $hata = $pr.StandardError.ReadToEnd()
     if (-not $pr.WaitForExit($sure * 1000)) { $pr.Kill(); throw 'isql zaman aşımı' }
     $o = if (Test-Path $cik) { Get-Content $cik -Raw -Encoding Default } else { '' }
+    $hata = ($hata -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'Rolling back work' }) -join ' '   # boş sonuç hata değil
     if ($hata -and -not $o) { throw ('isql: ' + $hata.Trim()) }
-    $hata = ($hata -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'Rolling back work' }) -join ' '
     return ($o + $(if ($hata) { "`r`n[isql uyarı] " + $hata.Trim() } else { '' }))
 }
 function FB-Kesif {
@@ -601,6 +601,15 @@ try {
             $a = Ayar; $simdi = Get-Date
             if ((Durum 'fbkesif2') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif2-deneme') -eq '2') { Durum 'fbkesif2' ($simdi.ToString('s')) } else { Durum 'fbkesif2-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif2-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }
             if ((Durum 'fbkesif2') -ne '' -and (Durum 'fbornek') -eq '' -and (PanCafe-Klasor)) { try { FB-Ornek; Durum 'fbornek' ($simdi.ToString('s')) } catch { Log ("fb örnek: " + $_.Exception.Message) } }
+            if ((Durum 'pcdeneme') -eq '' -and (PanCafe-Klasor)) {   # bir kez: PanCafe okuyucusunun son 3 günlük sonucu yalnız teknik alıcıya
+                try {
+                    $sat = foreach ($i in 3..1) { $g = $simdi.AddDays(-$i).ToString('yyyy-MM-dd'); $p = PanCafe-Gun $g; $sl = @(PanCafe-Silinenler $g)
+                        "<tr><td>$g</td><td align=right>" + $(if ($p) { (TL $p.toplam) + "</td><td align=right>" + (TL $p.bilgisayar) + "</td><td align=right>" + (TL $p.siparis) + "</td><td align=right>" + (TL $p.diger) + "</td><td align=right>" + (TL $p.gider) } else { "—</td><td></td><td></td><td></td><td>" }) + "</td><td>" + (($sl | ForEach-Object { [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + "</td></tr>" }
+                    $a1 = Ayar; $tek = if ($a1.teknik_alici) { $a1.teknik_alici } else { @($a1.alicilar)[0] }
+                    Eposta @($tek) ($a1.kafe + ' · PanCafe okuma denemesi') ("<div style='$STIL'><p>PanCafe'den okunan son 3 gün (rapora bu rakamlar girecek):</p><table cellpadding=4 style='border-collapse:collapse'><tr><th>Gün</th><th>Toplam</th><th>Bilgisayar</th><th>Sipariş</th><th>Diğer</th><th>PanCafe gider</th><th>Silinen kayıt</th></tr>" + ($sat -join '') + "</table></div>")
+                    Durum 'pcdeneme' ($simdi.ToString('s'))
+                } catch { Log ("pancafe deneme: " + $_.Exception.Message) }
+            }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
