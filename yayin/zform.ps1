@@ -34,11 +34,11 @@ $lt = New-Object Windows.Forms.Label; $lt.Text = 'TARİH'; $lt.Location = New-Ob
 $tarih = New-Object Windows.Forms.DateTimePicker; $tarih.Format = 'Short'; $tarih.Location = New-Object Drawing.Point(200, $y); $tarih.Width = 160
 if ((Get-Date).Hour -lt 6) { $tarih.Value = (Get-Date).AddDays(-1) }; $f.Controls.Add($tarih); $y += 38
 
-$zno = Alan 'Z NO' 'Fişin en altındaki Z NO'
 $inet = Alan 'İNTERNET' 'İNTERNET satırının altındaki tutar'
 $gida = Alan 'GIDA' 'GIDA satırının altındaki tutar'
-$kart = Alan 'K.KARTI' 'K.KARTI satırının altındaki tutar (yoksa 0)'
-$fis = Alan 'MALİ FİŞ ADETİ' ''
+$kart = Alan 'K.KARTI (yoksa boş)' 'K.KARTI satırının altındaki tutar'
+$zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'
+$fis = Alan 'FİŞ ADETİ (varsa)' ''
 
 $ozet = New-Object Windows.Forms.Label; $ozet.Location = New-Object Drawing.Point(16, ($y + 4)); $ozet.Size = New-Object Drawing.Size(350, 60)
 $ozet.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold); $f.Controls.Add($ozet); $y += 70
@@ -53,19 +53,23 @@ function Hesapla {
 foreach ($t in $inet, $gida, $kart) { $t.Add_TextChanged({ Hesapla }) }
 
 $kaydet = New-Object Windows.Forms.Button; $kaydet.Text = 'Kaydet'; $kaydet.Location = New-Object Drawing.Point(200, $y); $kaydet.Size = New-Object Drawing.Size(160, 40)
-$kaydet.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $kaydet.ForeColor = 'White'; $kaydet.FlatStyle = 'Flat'; $f.Controls.Add($kaydet); $f.AcceptButton = $kaydet
+$kaydet.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $kaydet.ForeColor = 'White'; $kaydet.FlatStyle = 'Flat'; $f.Controls.Add($kaydet)
+# Enter: sonraki kutu; son kutuda kaydet
+$sira = @($inet, $gida, $kart, $zno, $fis)
+for ($i = 0; $i -lt $sira.Count; $i++) { $sira[$i].Tag = $i; $sira[$i].Add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; if ($s.Tag -eq $sira.Count - 1) { $kaydet.PerformClick() } else { $sira[$s.Tag + 1].Focus() } } }) }
+$f.Add_Shown({ $inet.Focus() })
 
 $kaydet.Add_Click({
-    $i = Sayi $inet.Text; $g = Sayi $gida.Text; $k = Sayi $kart.Text; $n = ($fis.Text -replace '\D', '')
-    if ($null -eq $i -or $null -eq $g -or $null -eq $k -or -not $zno.Text.Trim()) {
-        [Windows.Forms.MessageBox]::Show('Z NO, İNTERNET, GIDA ve K.KARTI dolu olmalı (kart yoksa 0 yazın).', 'Eksik', 'OK', 'Warning') | Out-Null; return
+    $i = Sayi $inet.Text; $g = Sayi $gida.Text; $k = Sayi $kart.Text; if ($null -eq $k -and -not $kart.Text.Trim()) { $k = [decimal]0 }; $n = ($fis.Text -replace '\D', '')
+    if ($null -eq $i -or $null -eq $g -or $null -eq $k) {
+        [Windows.Forms.MessageBox]::Show('İNTERNET ve GIDA tutarlarını yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; return
     }
     $top = $i + $g; $gun = $tarih.Value.ToString('yyyy-MM-dd')
     if ($k -gt $top) { [Windows.Forms.MessageBox]::Show('K.KARTI, toplamdan büyük olamaz. Rakamları kontrol edin.', 'Hata', 'OK', 'Warning') | Out-Null; return }
     $onceki = if (Test-Path $CSV) { @(Import-Csv $CSV -Encoding UTF8 | Where-Object { $_.tarih -eq $gun }) } else { @() }
     $soru = "Tarih: " + $tarih.Value.ToString('dd.MM.yyyy') + "`nNET SATIŞ: " + (TL $top) + "`nKart: " + (TL $k) + "`nNakit: " + (TL ($top - $k))
     if ($onceki.Count) { $soru = "Bu gün için Z daha önce girilmiş. Yeni giriş DÜZELTME olarak kaydedilecek ve rapora yazılacak.`n`n" + $soru }
-    if ([Windows.Forms.MessageBox]::Show($soru + "`n`nKaydedilsin mi?", 'Onay', 'YesNo', 'Question') -ne 'Yes') { return }
+    if ($onceki.Count -and [Windows.Forms.MessageBox]::Show($soru + "`n`nKaydedilsin mi?", 'Onay', 'YesNo', 'Question') -ne 'Yes') { return }
     $kayit = [pscustomobject]@{
         kayit_zamani = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tarih = $gun; z_no = $zno.Text.Trim()
         internet = $i.ToString([Globalization.CultureInfo]::InvariantCulture); gida = $g.ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -75,7 +79,7 @@ $kaydet.Add_Click({
     try {
         New-Item -ItemType Directory -Force $VERI | Out-Null
         $kayit | Export-Csv $CSV -Append -NoTypeInformation -Encoding UTF8
-        [Windows.Forms.MessageBox]::Show('Kaydedildi. Teşekkürler.', 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
+        [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nNET SATIŞ: " + (TL $top) + "`nKart: " + (TL $k) + "`nNakit: " + (TL ($top - $k))), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
     } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
 })
 [void]$f.ShowDialog()
