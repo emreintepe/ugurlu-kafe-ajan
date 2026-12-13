@@ -384,7 +384,8 @@ function Gun-Ozeti($tarih) {
     $z = Z-Gun $tarih
     $pc = $null; try { $pc = PanCafe-Gun $tarih } catch { Log ("PanCafe okunamadı: " + $_.Exception.Message) }
     $sil = @(); try { $sil = @(PanCafe-Silinenler $tarih) } catch { Log ("silme kontrolü: " + $_.Exception.Message) }
-    [pscustomobject]@{ tarih = $tarih; z = $z; pc = $pc; silinen = $sil }
+    $iade = @(); try { $iade = @(PanCafe-StokIade $tarih) } catch { Log ("stok iadesi: " + $_.Exception.Message) }
+    [pscustomobject]@{ tarih = $tarih; z = $z; pc = $pc; silinen = $sil; iade = $iade }
 }
 function Gun-Html($o) {
     $z = $o.z; $pc = $o.pc; $t = [datetime]::ParseExact($o.tarih, 'yyyy-MM-dd', $null)
@@ -425,6 +426,12 @@ function Gun-Html($o) {
         }
         $h += '</table>'
     }
+    if ($o.iade.Count) {
+        $h += "<div style='margin:8px 12px 0;font-weight:bold;color:#c0392b'>Stok iadeleri (PanCafe'de stoktan düşülen ürünler)</div><table style='margin:2px 12px;border-collapse:collapse'>"
+        foreach ($s in $o.iade) { $h += Satir ([Net.WebUtility]::HtmlEncode($s.urun) + $(if ($s.adet) { ' × ' + $s.adet } else { '' })) ($s.saat + ' · ' + [Net.WebUtility]::HtmlEncode($s.kasiyer)) }
+        $h += "</table><div style='margin:2px 12px;color:#555;font-size:12px'>Satılıp parası girilmeyen ürün de bu yolla stoktan düşülebilir. Her biri için neden yapıldığını kasiyere sorun.</div>"
+        $uyari += ([string]$o.iade.Count + ' stok iadesi yapılmış: nedeni sorulmalı.')
+    }
     if (-not $k.sayim.Count) { $uyari += 'Kasa sayımı girilmedi.' }
     if (-not $z) { $uyari += 'Z raporu girilmedi.' }
     elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
@@ -441,7 +448,7 @@ function Gun-Html($o) {
 }
 function Gunluk-Rapor($tarih) {
     $o = Gun-Ozeti $tarih; $a = Ayar
-    $fis = if (-not $o.z) { ' · Z GİRİLMEDİ' } else { '' }
+    $fis = ($(if (-not $o.z) { ' · Z GİRİLMEDİ' } else { '' }) + $(if ($o.iade.Count) { ' · ' + $o.iade.Count + ' STOK İADESİ' } else { '' }))
     Eposta $a.alicilar ($a.kafe + ' · ' + ([datetime]$tarih).ToString('dd.MM.yyyy') + ' günlük rapor' + $fis) (Gun-Html $o)
 }
 function Aylik-Rapor($ay) {      # $ay = 'YYYY-MM'
@@ -482,7 +489,7 @@ function FB-Sorgu($sql, $sure = 120) {
     $pi.UseShellExecute = $false; $pi.CreateNoWindow = $true; $pi.RedirectStandardError = $true
     $pr = [Diagnostics.Process]::Start($pi); $hata = $pr.StandardError.ReadToEnd()
     if (-not $pr.WaitForExit($sure * 1000)) { $pr.Kill(); throw 'isql zaman aşımı' }
-    $o = if (Test-Path $cik) { Get-Content $cik -Raw -Encoding Default } else { '' }
+    $o = if (Test-Path $cik) { Get-Content $cik -Raw -Encoding UTF8 } else { '' }   # PanCafe metinleri UTF-8 geliyor
     $hata = ($hata -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'Rolling back work' }) -join ' '   # boş sonuç hata değil
     if ($hata -and -not $o) { throw ('isql: ' + $hata.Trim()) }
     return ($o + $(if ($hata) { "`r`n[isql uyarı] " + $hata.Trim() } else { '' }))

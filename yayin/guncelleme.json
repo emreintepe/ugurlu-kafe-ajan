@@ -1,15 +1,15 @@
 {
-    "surum":  22,
-    "tarih":  "2026-12-13T17:19:22",
-    "tetik":  "20261213171922",
+    "surum":  23,
+    "tarih":  "2026-12-13T17:26:04",
+    "tetik":  "20261213172604",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
-                         "sha256":  "E2B518F3D802832480BB61670445A005FF018E8C5913D4DF186936F859C86F09"
+                         "sha256":  "2298375EF3387F403A89F746F9904FC5A99EDB26CE0961EA3629FECC68D77196"
                      },
                      {
                          "ad":  "pancafe.ps1",
-                         "sha256":  "EFD69E54C885CD8374E8E24C032F7345FC4CF88B742AB1D4681B0E7106D49CC0"
+                         "sha256":  "49F022E374B50E33E4F1B9660DFCDF5E34C5E2D7B58CC977793713657E731467"
                      },
                      {
                          "ad":  "zform.ps1",

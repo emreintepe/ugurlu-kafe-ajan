@@ -43,3 +43,18 @@ function PanCafe-Silinenler($tarih) {
     }
     return $sonuc
 }
+
+function PanCafe-StokIade($tarih) {   # o günün "Stok iadesi" kayıtları: stok elle düşülmüş (kasaya etkisi yok ama stok kaybını örtebilir)
+    if (-not (PanCafe-Klasor) -or -not (FB-Isql)) { return @() }
+    $ert = ([datetime]::ParseExact($tarih, 'yyyy-MM-dd', $null)).AddDays(1).ToString('yyyy-MM-dd')
+    $sql = "SELECT CAST(k.TARIH AS TIME) || '|' || COALESCE(k.ADMINNAME, '') || '|' || COALESCE(k.NOTE, '') || '|' || COALESCE((SELECT FIRST 1 CAST(s.SCOUNT AS VARCHAR(12)) FROM STOKHAR s WHERE s.TARIH BETWEEN k.TARIH - 0.00005 AND k.TARIH + 0.00005 AND k.NOTE CONTAINING s.SNAME), '') FROM KASAHAR k WHERE k.ISLEM = 5 AND k.NOTE STARTING WITH 'Stok iade' AND k.TARIH >= '$tarih' AND k.TARIH < '$ert' ORDER BY k.TARIH;"
+    $o = FB-Sorgu $sql
+    $liste = @()
+    foreach ($x in ($o -split "`r?`n")) {
+        if ($x -notmatch '^\s*\d{1,2}:\d{2}.*\|') { continue }
+        $p = $x.Trim() -split '\|', 4
+        $urun = if ($p[2] -match '\((.*)\)') { $Matches[1] } else { $p[2] }
+        $liste += [pscustomobject]@{ saat = $p[0].Substring(0, 5); kasiyer = $p[1].Trim(); urun = $urun.Trim(); adet = $p[3].Trim() }
+    }
+    return $liste
+}
