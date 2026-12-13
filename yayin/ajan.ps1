@@ -508,6 +508,29 @@ function FB-Kesif {
     Eposta (Ayar).teknik_alici ((Ayar).kafe + ' · Firebird yapı keşfi (' + $sonuc + ')') "<p>Ekte PanCafe veritabanının yapısı var (tablo/sütun adları, satır sayıları; müşteri verisi yok).</p>" @($dosya)
     return $sonuc
 }
+function FB-Ornek {          # bir kez: son 10 günün TOPLAMLARI (isim / üye / şifre yok) → PanCafe-Gun formülünü kurmak için
+    $bas = (Get-Date).Date.AddDays(-10).ToString('yyyy-MM-dd')
+    $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
+    K ("PanCafe veri örneği · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME + " · başlangıç $bas")
+    $p = @(
+        @('KASAHAR günlük: işlem türü / gelir-gider / ödeme türü', "SELECT CAST(TARIH AS DATE) AS GUN, ISLEM, GELIRGIDER, PAYMENTTYPE, COUNT(*) AS ADET, SUM(PRICE) AS TUTAR FROM KASAHAR WHERE TARIH >= '$bas' GROUP BY 1,2,3,4 ORDER BY 1,2,3,4;"),
+        @('KASAHAR işlem türleri (bütün zamanlar)', "SELECT ISLEM, GELIRGIDER, COUNT(*) AS ADET, MIN(PRICE), MAX(PRICE), MIN(TARIH), MAX(TARIH) FROM KASAHAR GROUP BY 1,2 ORDER BY 1,2;"),
+        @('KASAHAR not örnekleri (işlem türü başına, kısaltılmış)', "SELECT ISLEM, SUBSTRING(NOTE FROM 1 FOR 45) AS NOT_ORNEK, COUNT(*) FROM KASAHAR WHERE TARIH >= '$bas' GROUP BY 1,2 ORDER BY 1, 3 DESC;"),
+        @('KASAHAR kasiyer adı sayısı (ad yok)', "SELECT COUNT(DISTINCT ADMINNAME) FROM KASAHAR WHERE TARIH >= '$bas';"),
+        @('SESSIONS günlük (bitişe göre)', "SELECT CAST(ENDPOINT AS DATE) AS GUN, PAYMENTTYPE, TERMINALTYPE, COUNT(*) AS ADET, SUM(USINGPRICE) AS SURE, SUM(ORDERPRICE) AS SIPARIS, SUM(DISCOUNTPRICE) AS ISKONTO, SUM(TOTALPRICE) AS TOPLAM FROM SESSIONS WHERE ENDPOINT >= '$bas' GROUP BY 1,2,3 ORDER BY 1,2,3;"),
+        @('STOKHAR günlük', "SELECT CAST(TARIH AS DATE) AS GUN, GIRDICIKTI, STYPE, COUNT(*) AS ADET, SUM(SCOUNT) AS MIKTAR, SUM(TOTPRICE) AS TUTAR FROM STOKHAR WHERE TARIH >= '$bas' GROUP BY 1,2,3 ORDER BY 1,2,3;"),
+        @('STOKHAR not örnekleri', "SELECT GIRDICIKTI, SUBSTRING(NOTE FROM 1 FOR 45), COUNT(*) FROM STOKHAR WHERE TARIH >= '$bas' GROUP BY 1,2 ORDER BY 1, 3 DESC;"),
+        @('Açık kafeterya / masa', "SELECT COUNT(*), SUM(PRICE*STK_COUNT) FROM KAFETERYA; SELECT TERMINALSTATUS, COUNT(*), SUM(ORDERAMOUNT) FROM TERMINALS GROUP BY 1;"),
+        @('Sayaçlar (silinen kayıt için: sayaç − en büyük ID)', "SELECT 'KASAHAR', GEN_ID(GEN_KASAHAR_ID,0), MAX(ID), COUNT(*) FROM KASAHAR; SELECT 'SESSIONS', GEN_ID(GEN_SESSIONS_ID,0), MAX(ID), COUNT(*) FROM SESSIONS; SELECT 'STOKHAR', GEN_ID(GEN_STOKHAR_ID,0), MAX(ID), COUNT(*) FROM STOKHAR;"),
+        @('KASAHAR ID boşlukları (son 10 gün; boşluk = silinmiş kayıt olabilir)', "SELECT a.ID + 1 AS EKSIK_ID, a.TARIH AS ONCEKI_KAYIT FROM KASAHAR a WHERE a.TARIH >= '$bas' AND a.ID < (SELECT MAX(ID) FROM KASAHAR) AND NOT EXISTS (SELECT 1 FROM KASAHAR b WHERE b.ID = a.ID + 1) ORDER BY 1;"),
+        @('SESSIONS ID boşlukları (son 10 gün)', "SELECT a.ID + 1 AS EKSIK_ID, a.ENDPOINT FROM SESSIONS a WHERE a.ENDPOINT >= '$bas' AND a.ID < (SELECT MAX(ID) FROM SESSIONS) AND NOT EXISTS (SELECT 1 FROM SESSIONS b WHERE b.ID = a.ID + 1) ORDER BY 1;"),
+        @('VARIABLES adları ve açıklamaları (değerler yok)', "SELECT VNAME, SUBSTRING(VNOTE FROM 1 FOR 60) FROM VARIABLES ORDER BY 1;")
+    )
+    foreach ($s in $p) { K ("`n== " + $s[0] + " =="); try { K (FB-Sorgu $s[1] 300) } catch { K ("HATA: " + $_.Exception.Message) } }
+    $dosya = Join-Path $VERI ("fb-ornek-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt"); [IO.File]::WriteAllText($dosya, $c.ToString(), [Text.Encoding]::UTF8)
+    $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
+    Eposta @($tek) ($a.kafe + ' · PanCafe veri örneği') "<p>Son 10 günün toplamları ekte (kişi / üye bilgisi yok).</p>" @($dosya)
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -577,6 +600,7 @@ try {
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
             if ((Durum 'fbkesif2') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif2-deneme') -eq '2') { Durum 'fbkesif2' ($simdi.ToString('s')) } else { Durum 'fbkesif2-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif2-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }
+            if ((Durum 'fbkesif2') -ne '' -and (Durum 'fbornek') -eq '' -and (PanCafe-Klasor)) { try { FB-Ornek; Durum 'fbornek' ($simdi.ToString('s')) } catch { Log ("fb örnek: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
