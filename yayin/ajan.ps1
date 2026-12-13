@@ -170,8 +170,8 @@ function Nabiz {
     ("{0:yyyy-MM-dd HH:mm};{1};{2}" -f (Get-Date), [int]$pc, [int](Internet-Var)) | Out-File (Join-Path $VERI 'saglik.csv') -Append -Encoding ascii
 }
 function Nabiz-Gorevi {     # yoksa kur (Deep Freeze çözülmüşken kurulur; güncellemeyle gelen kurulumlarda da kendini ekler)
-    schtasks /Query /TN 'UgurluKafe\Nabiz' 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    # schtasks /Query görev yokken stderr'e yazar; ErrorActionPreference=Stop ile bu hata sayılıyordu → Get-ScheduledTask
+    if (-not (Get-ScheduledTask -TaskPath '\UgurluKafe\' -TaskName 'Nabiz' -ErrorAction SilentlyContinue)) {
         $k = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$KOK\ajan.ps1`" nabiz"
         schtasks /Create /TN 'UgurluKafe\Nabiz' /SC MINUTE /MO 5 /RU SYSTEM /TR $k /F | Out-Null
         Log 'nabız görevi kuruldu'
