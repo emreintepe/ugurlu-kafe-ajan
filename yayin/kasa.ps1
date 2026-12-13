@@ -63,7 +63,7 @@ switch ($Mod) {
     Etiket $f 'Kasadaki nakit' 60; $nakit = Kutu $f 56; $nakit.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
     Etiket $f 'Sayan' 110; $kim = Secim $f 106 (Kisiler); $kim.Text = (Son-Kisi)
     $bilgi = New-Object Windows.Forms.Label; $bilgi.Location = New-Object Drawing.Point(16, 144); $bilgi.Size = New-Object Drawing.Size(350, 40); $bilgi.ForeColor = 'Gray'
-    $bilgi.Text = 'Çekmecedeki bütün parayı sayın. Vardiya devrinde ve kapanışta.'; $f.Controls.Add($bilgi)
+    $bilgi.Text = 'Çekmecedeki bütün parayı sayın. Gece Z''den sonra ve vardiya devrinde.'; $f.Controls.Add($bilgi)
     $b = Dugme $f 'Kaydet' 192
     Enter-Sirasi $f @($nakit, $kim) $b
     $b.Add_Click({
@@ -121,7 +121,7 @@ switch ($Mod) {
     try {
         $f = Form 'Z raporu girilmedi' 190
         $l = New-Object Windows.Forms.Label; $l.Location = New-Object Drawing.Point(16, 56); $l.Size = New-Object Drawing.Size(350, 60)
-        $l.Text = "Bugünün yazar kasa Z raporu henüz girilmedi.`nKapanışta Z fişini alıp rakamları girin."; $f.Controls.Add($l)
+        $l.Text = "Dünün yazar kasa Z raporu henüz girilmedi.`nZ fişini alıp rakamları girin."; $f.Controls.Add($l)
         $b = Dugme $f 'Şimdi gir' 128
         $b.Add_Click({ Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $KOK 'gizli.vbs') + '" "' + (Join-Path $KOK 'zform.ps1') + '"'); $f.Close() })
         $s = New-Object Windows.Forms.Button; $s.Text = 'Sonra'; $s.Location = New-Object Drawing.Point(16, 128); $s.Size = New-Object Drawing.Size(140, 40); $s.FlatStyle = 'Flat'; $f.Controls.Add($s); $f.CancelButton = $s
