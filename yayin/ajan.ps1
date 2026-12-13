@@ -202,6 +202,12 @@ function Nabiz {
     $pc = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
     ("{0:yyyy-MM-dd HH:mm};{1};{2}" -f (Get-Date), [int]$pc, [int](Internet-Var)) | Out-File (Join-Path $VERI 'saglik.csv') -Append -Encoding ascii
 }
+function Gun-Sonu-Hazir($tarih) {   # Z girildi VE nakit sayıldı mı? Sayım, Z girişine 2 saatten yakın olmalı (gün içindeki ara sayım sayılmaz)
+    $z = Z-Gun $tarih; if (-not $z) { return $false }
+    $zz = [datetime]::ParseExact($z.kayit_zamani, 'yyyy-MM-dd HH:mm:ss', $null)
+    foreach ($s in @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $tarih })) { if ([math]::Abs(([datetime]::ParseExact($s.zaman, 'yyyy-MM-dd HH:mm:ss', $null) - $zz).TotalHours) -le 2) { return $true } }
+    return $false
+}
 function Istekleri-Isle {   # "Rapor İste" ekranı ve Z formu veri\istek\ altına dosya bırakır; nabız (5 dk) bunları gönderir
     $d = Join-Path $VERI 'istek'; if (-not (Test-Path $d)) { return }
     $dosyalar = @(Get-ChildItem $d -Filter *.txt | Sort-Object Name); if (-not $dosyalar.Count) { return }
@@ -216,11 +222,12 @@ function Istekleri-Isle {   # "Rapor İste" ekranı ve Z formu veri\istek\ altı
             $anahtar = $p[0] + '|' + $p[1]; if ($yapilan[$anahtar]) { continue }; $yapilan[$anahtar] = 1
             try {
                 if ($p[0] -eq 'gun' -and $p[1] -match '^\d{4}-\d\d-\d\d$') {
-                    $z = ($p.Count -gt 2 -and $p[2] -eq 'z')
+                    $z = ($p.Count -gt 2 -and $p[2] -in 'z', 'sayim')   # kasadan gelen istek: Z + sayım ikisi de girilince gönder
+                    if ($z -and -not (Gun-Sonu-Hazir $p[1])) { Log ("istek: " + $p[1] + " için Z ve gün sonu sayımı birlikte yok, rapor beklemede (" + $p[2] + " girildi)"); continue }
                     if ($z) { try { Bulut-Yedek $p[1] } catch { Log ("bulut yedeği: " + $_.Exception.Message) } }
                     Gunluk-Rapor $p[1]
                     if ($z -and $p[1] -gt [string](Durum 'gunluk')) { Durum 'gunluk' $p[1] }   # 09:00 raporu aynı günü tekrar göndermesin
-                    Log ("istek: günlük rapor " + $p[1] + $(if ($z) { ' (Z girildi)' } else { '' }))
+                    Log ("istek: günlük rapor " + $p[1] + $(if ($z) { ' (Z ve sayım girildi)' } else { '' }))
                 } elseif ($p[0] -eq 'ay' -and $p[1] -match '^\d{4}-\d\d$') { Aylik-Rapor $p[1]; Log ("istek: aylık rapor " + $p[1]) }
             } catch { Log ("istek " + $x.Name + ": " + $_.Exception.Message) }
         }

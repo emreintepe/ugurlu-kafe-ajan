@@ -75,7 +75,7 @@ $kaydet.Add_Click({
         }
         $kayit | Export-Csv $CSV -Append -NoTypeInformation -Encoding UTF8
         try { $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null; "gun|$gun|z" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-z.txt')) -Encoding utf8 } catch { }   # günlük rapor hemen gitsin
-        [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nKredi kartı: " + (TL $k) + "`n`nGünlük rapor 5 dakika içinde e-postayla gider."), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
+        [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nKredi kartı: " + (TL $k) + "`n`nKasa sayımı da girildiyse günlük rapor 5 dakika içinde e-postayla gider."), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
     } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
 })
 [void]$f.ShowDialog()

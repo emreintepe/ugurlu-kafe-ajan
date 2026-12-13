@@ -73,6 +73,7 @@ switch ($Mod) {
         try {
             Yaz 'sayim.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (SayimGunu); tur = 'Sayım'; kasiyer = $kim.Text.Trim()
                 nakit = $n.ToString($inv); not_ = ''; kullanici = $env:USERNAME })
+            try { $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null; ("gun|" + (SayimGunu) + "|sayim") | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-sayim.txt')) -Encoding utf8 } catch { }   # Z de girildiyse günlük rapor gitsin
             $ek = if ((Get-Date).Hour -lt 2) { "`n(dünün gün sonu sayımı)" } else { '' }
             [Windows.Forms.MessageBox]::Show(('Kaydedildi: ' + (TL $n) + $ek), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
         } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }

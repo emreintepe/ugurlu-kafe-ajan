@@ -1,11 +1,11 @@
 {
-    "surum":  31,
-    "tarih":  "2026-12-13T20:18:26",
-    "tetik":  "20261213201826",
+    "surum":  32,
+    "tarih":  "2026-12-13T20:31:30",
+    "tetik":  "20261213203130",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
-                         "sha256":  "506861791AAEEC7807EBBB4A5F568A77B2F96E3D1121AC35213688271A3D57AB"
+                         "sha256":  "35AEE9E1A10CDC5E0E9A479DBE6324575641506B68CF3D16EA208AFD49BC28D4"
                      },
                      {
                          "ad":  "pancafe.ps1",
@@ -13,11 +13,11 @@
                      },
                      {
                          "ad":  "zform.ps1",
-                         "sha256":  "A6AFEF8635BAAC35E83536C2F52BB934D8F46D47D987FF796EE22D91BAB6104B"
+                         "sha256":  "BC8066BBDEA4296A019DA6A1EC9D0C57CBD27F1659E77D4BB1F778FC24ABBFB8"
                      },
                      {
                          "ad":  "kasa.ps1",
-                         "sha256":  "97D145104EDAF0C9F72F9B94DCFA8639FC8C5F8B3B7D8D35038D4785EBBAB14A"
+                         "sha256":  "BDD9A88EFFBE52B0FBE89C29B65F1799D301CE403855CC822C295143A2E5738D"
                      },
                      {
                          "ad":  "raporiste.ps1",
