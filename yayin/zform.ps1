@@ -17,7 +17,7 @@ function TL($d) { if ($null -eq $d) { '—' } else { $d.ToString('N2', $tr) + ' 
 
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Z Raporu Gir'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
-$f.ClientSize = New-Object Drawing.Size(380, 392); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = 'White'; $f.TopMost = $true
+$f.ClientSize = New-Object Drawing.Size(380, 250); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = 'White'; $f.TopMost = $true
 
 $ust = New-Object Windows.Forms.Label; $ust.Text = '  Yazar kasa Z raporu'; $ust.Dock = 'Top'; $ust.Height = 40
 $ust.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $ust.ForeColor = 'White'; $ust.TextAlign = 'MiddleLeft'
@@ -34,50 +34,35 @@ $lt = New-Object Windows.Forms.Label; $lt.Text = 'TARİH'; $lt.Location = New-Ob
 $tarih = New-Object Windows.Forms.DateTimePicker; $tarih.Format = 'Short'; $tarih.Location = New-Object Drawing.Point(200, $y); $tarih.Width = 160
 if ((Get-Date).Hour -lt 6) { $tarih.Value = (Get-Date).AddDays(-1) }; $f.Controls.Add($tarih); $y += 38
 
-$net = Alan 'NET SATIŞ' 'Z fişindeki NET SATIŞ (toplam) tutarı'; $y += 38
 $kart = Alan 'KREDİ KARTI (yoksa 0)' 'Z fişindeki kredi kartı (K.KARTI) tutarı'; $y += 38
 $zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
-$fis = Alan 'FİŞ ADETİ (varsa)' ''; $y += 38
-
-$ozet = New-Object Windows.Forms.Label; $ozet.Location = New-Object Drawing.Point(16, ($y + 4)); $ozet.Size = New-Object Drawing.Size(350, 60)
-$ozet.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold); $f.Controls.Add($ozet); $y += 70
-function Hesapla {
-    $top = Sayi $net.Text; $k = Sayi $kart.Text
-    if ($null -ne $top) {
-        $nak = if ($null -ne $k) { $top - $k } else { $null }
-        $ozet.Text = "Nakit: " + (TL $nak)
-        $ozet.ForeColor = [Drawing.Color]::FromArgb(30, 115, 190)
-    } else { $ozet.Text = '' }
-}
-foreach ($t in $net, $kart) { $t.Add_TextChanged({ Hesapla }) }
+$y += 10
 
 $kaydet = New-Object Windows.Forms.Button; $kaydet.Text = 'Kaydet'; $kaydet.Location = New-Object Drawing.Point(200, $y); $kaydet.Size = New-Object Drawing.Size(160, 40)
 $kaydet.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $kaydet.ForeColor = 'White'; $kaydet.FlatStyle = 'Flat'; $f.Controls.Add($kaydet)
 # Enter: sonraki kutu; son kutuda kaydet
-$sira = @($net, $kart, $zno, $fis)
+$sira = @($kart, $zno)
 for ($i = 0; $i -lt $sira.Count; $i++) { $sira[$i].Tag = $i; $sira[$i].Add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; if ($s.Tag -eq $sira.Count - 1) { $kaydet.PerformClick() } else { $sira[$s.Tag + 1].Focus() } } }) }
-$f.Add_Shown({ $net.Focus() })
+$f.Add_Shown({ $kart.Focus() })
 
 $kaydet.Add_Click({
-    $top = Sayi $net.Text; $k = Sayi $kart.Text; $n = ($fis.Text -replace '\D', '')
-    if ($null -eq $top) { [Windows.Forms.MessageBox]::Show('NET SATIŞ tutarını yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $net.Focus(); return }
+    $k = Sayi $kart.Text
     if ($null -eq $k) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI tutarını yazın. Kart yoksa 0 yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kart.Focus(); return }
     $gun = $tarih.Value.ToString('yyyy-MM-dd')
-    if ($k -gt $top) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI, NET SATIŞ''tan büyük olamaz. Rakamları kontrol edin.', 'Hata', 'OK', 'Warning') | Out-Null; return }
     $onceki = if (Test-Path $CSV) { @(Import-Csv $CSV -Encoding UTF8 | Where-Object { $_.tarih -eq $gun }) } else { @() }
-    $soru = "Tarih: " + $tarih.Value.ToString('dd.MM.yyyy') + "`nNET SATIŞ: " + (TL $top) + "`nKart: " + (TL $k) + "`nNakit: " + (TL ($top - $k))
-    if ($onceki.Count) { $soru = "Bu gün için Z daha önce girilmiş. Yeni giriş DÜZELTME olarak kaydedilecek ve rapora yazılacak.`n`n" + $soru }
-    if ($onceki.Count -and [Windows.Forms.MessageBox]::Show($soru + "`n`nKaydedilsin mi?", 'Onay', 'YesNo', 'Question') -ne 'Yes') { return }
+    if ($onceki.Count) {
+        $soru = "Bu gün için Z daha önce girilmiş. Yeni giriş DÜZELTME olarak kaydedilecek ve rapora yazılacak.`n`nTarih: " + $tarih.Value.ToString('dd.MM.yyyy') + "`nKredi kartı: " + (TL $k) + "`n`nKaydedilsin mi?"
+        if ([Windows.Forms.MessageBox]::Show($soru, 'Onay', 'YesNo', 'Question') -ne 'Yes') { return }
+    }
     $kayit = [pscustomobject]@{
         kayit_zamani = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tarih = $gun; z_no = $zno.Text.Trim()
-        internet = ''; gida = ''
-        toplam = $top.ToString([Globalization.CultureInfo]::InvariantCulture); kart = $k.ToString([Globalization.CultureInfo]::InvariantCulture)
-        nakit = ($top - $k).ToString([Globalization.CultureInfo]::InvariantCulture); fis_adedi = $n; kullanici = $env:USERNAME; pc = $env:COMPUTERNAME
+        internet = ''; gida = ''; toplam = ''; kart = $k.ToString([Globalization.CultureInfo]::InvariantCulture)
+        nakit = ''; fis_adedi = ''; kullanici = $env:USERNAME; pc = $env:COMPUTERNAME
     }
     try {
         New-Item -ItemType Directory -Force $VERI | Out-Null
         $kayit | Export-Csv $CSV -Append -NoTypeInformation -Encoding UTF8
-        [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nNET SATIŞ: " + (TL $top) + "`nKart: " + (TL $k) + "`nNakit: " + (TL ($top - $k))), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
+        [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nKredi kartı: " + (TL $k)), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
     } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
 })
 [void]$f.ShowDialog()
