@@ -460,10 +460,10 @@ function Aylik-Rapor($ay, [switch]$Html) {      # $ay = 'YYYY-MM'
         if ($o.z) { $tk += [decimal]$o.z.kart } else { $girilmeyen++ }; if ($pt) { $tp += $pt }
         $k = Kasa-Gun $gs; $fark = $null
         if ($k.son -and $o.z -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - [decimal]$o.z.kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
-        $topSil += $o.silinen.Count; $topIade += $o.iade.Count
+        $silAdet = 0; foreach ($s in $o.silinen) { if ($s -match '^(\d+) ') { $silAdet += [int]$Matches[1] } else { $silAdet++ } }   # satır değil kayıt sayısı
         foreach ($s in $o.iade) { $iadeUrun[$s.urun] = 1 + [int]$iadeUrun[$s.urun] }
         $not = @(); if (-not $o.z) { $not += 'Z yok' }; if (-not $k.son) { $not += 'sayım yok' }
-        if ($o.silinen.Count) { $not += ([string]$o.silinen.Count + ' silinen') }; if ($o.iade.Count) { $not += ([string]$o.iade.Count + ' stok iadesi') }
+        if ($silAdet) { $not += ([string]$silAdet + ' silinen') }; if ($o.iade.Count) { $not += ([string]$o.iade.Count + ' stok iadesi') }
         $hafta = if ($g.DayOfWeek -in 'Saturday', 'Sunday') { " style='background:#fafafa'" } else { '' }
         $fr = if ($null -eq $fark) { '—' } elseif ([math]::Abs($fark) -le 1) { "<span style='color:#2e9e5b'>0</span>" } else { "<span style='color:" + $(if ($fark -lt 0) { '#c0392b' } else { '#e8830f' }) + "'>" + (TL $fark) + "</span>" }
         $sat += "<tr$hafta><td>" + $g.ToString('dd.MM ddd', $tr) + "</td><td align=right>" + (TL $pt) + "</td><td align=right>" + $(if ($o.z) { TL $o.z.kart } else { '—' }) + "</td><td align=right>" + $(if ($null -ne $pt -and $o.z) { TL ($pt - [decimal]$o.z.kart) } else { '—' }) + "</td><td align=right>$fr</td><td style='color:#c0392b;font-size:12px'>" + ($not -join ' · ') + "</td></tr>"
