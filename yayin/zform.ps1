@@ -34,7 +34,7 @@ $lt = New-Object Windows.Forms.Label; $lt.Text = 'TARİH'; $lt.Location = New-Ob
 $tarih = New-Object Windows.Forms.DateTimePicker; $tarih.Format = 'Short'; $tarih.Location = New-Object Drawing.Point(200, $y); $tarih.Width = 160
 if ((Get-Date).Hour -lt 6) { $tarih.Value = (Get-Date).AddDays(-1) }; $f.Controls.Add($tarih); $y += 38
 
-$kart = Alan 'KREDİ KARTI (yoksa 0)' 'Z fişindeki kredi kartı (K.KARTI) tutarı'; $y += 38
+$kart = Alan 'KREDİ KARTI (yoksa 0)' 'GÜNSONU RAPORU: GENEL TOPLAM − NAKİT İŞLEMLER. Z fişindeki K.KARTI satırını yazmayın.'; $y += 38
 $zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
 $lk = New-Object Windows.Forms.Label; $lk.Text = 'KASİYER'; $lk.Location = New-Object Drawing.Point(16, ($y + 3)); $lk.AutoSize = $true; $f.Controls.Add($lk)
 $kim = New-Object Windows.Forms.ComboBox; $kim.Location = New-Object Drawing.Point(200, $y); $kim.Width = 160; $kim.DropDownStyle = 'DropDown'
