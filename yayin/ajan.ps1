@@ -100,8 +100,10 @@ function PanCafe-Klasor {
     $a = Ayar
     if ($a.pancafe_klasor -and (Test-Path $a.pancafe_klasor)) { return (Get-Item $a.pancafe_klasor).FullName.TrimEnd('\') }
     $s = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' -and $_.Path } | Select-Object -First 1
-    if ($s) { return (Split-Path $s.Path -Parent) }
-    foreach ($k in 'C:\Program Files (x86)', 'C:\Program Files', 'C:\') {
+    if ($s) { $p = Split-Path $s.Path -Parent; if ((Durum 'pancafe-klasor') -ne $p) { Durum 'pancafe-klasor' $p }; return $p }
+    $son = Durum 'pancafe-klasor'; if ($son -and (Test-Path $son)) { return $son }
+    $kokler = @('C:\Program Files (x86)', 'C:\Program Files') + @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.Root -match '^[A-Z]:\\$' } | ForEach-Object { $_.Root })
+    foreach ($k in $kokler) {
         $d = Get-ChildItem $k -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Pan' } |
              ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter 'pncserver*.exe' -ErrorAction SilentlyContinue } | Select-Object -First 1
         if ($d) { return $d.DirectoryName }
@@ -350,6 +352,26 @@ function Guncelle {
     }
     [string]$g.surum | Out-File $SURUM_DOSYA -Encoding ascii
     Log ("güncellendi: sürüm " + $g.surum)
+    return $true
+}
+# ---------- hızlı bakış (nabız, 5 dakikada bir): yeni sürüm ya da "şimdi çalış" imi varsa saatlik işi hemen başlat ----------
+# guncelleme.json imzalıdır; imza tutmazsa hiçbir şey yapılmaz. Dışarıdan komut alınmaz, yalnız saatlik iş erken başlar.
+function Yeni-Calisma {
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$KOK\ajan.ps1`"", 'saatlik')
+}
+function Hizli-Bak {
+    $url = (Ayar).guncelleme_url; if (-not $url) { return }
+    $url = $url.TrimEnd('/'); $q = if ($url -like 'http*') { '?t=' + [DateTime]::UtcNow.Ticks } else { '' }
+    $wc = New-Object Net.WebClient
+    $ham = $wc.DownloadData("$url/guncelleme.json" + $q)
+    $imza = [Convert]::FromBase64String(($wc.DownloadString("$url/guncelleme.json.sig" + $q)).Trim())
+    $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider; $rsa.FromXmlString($ACIK_ANAHTAR)
+    if (-not $rsa.VerifyData($ham, 'SHA256', $imza)) { return }
+    $g = [Text.Encoding]::UTF8.GetString($ham) | ConvertFrom-Json
+    $tetik = if ($g.tetik) { [string]$g.tetik } else { '' }
+    $yeniTetik = $tetik -and $tetik -ne (Durum 'tetik')
+    if ($yeniTetik) { Durum 'tetik' $tetik }
+    if ([int]$g.surum -gt (Surum) -or $yeniTetik) { Log ("hızlı bakış: " + $(if ($yeniTetik) { 'şimdi çalış imi' } else { 'yeni sürüm ' + $g.surum }) + " → saatlik iş başlatıldı"); Yeni-Calisma }
 }
 
 # ---------- raporlar ----------
@@ -530,10 +552,14 @@ try {
         'kesif'  { Kesif }
         'rapor'  { Gunluk-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }) }
         'ay'     { Aylik-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddMonths(-1).ToString('yyyy-MM') }) }
-        'nabiz'  { Nabiz }
+        'nabiz'  { Nabiz; try { Hizli-Bak } catch { } }
         'yedek'  { Bulut-Yedek $(if ($Arg) { $Arg } else { (Get-Date).ToString('yyyy-MM-dd') }) }
         'saatlik' {
-            try { Guncelle } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
+            $script:Kilit = New-Object Threading.Mutex($false, 'Global\UgurluKafeSaatlik')
+            try { if (-not $script:Kilit.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
+            $yeni = $false
+            try { $yeni = [bool](Guncelle) } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
+            if ($yeni) { $script:Kilit.ReleaseMutex(); $script:Kilit = $null; Yeni-Calisma; return }   # yeni sürüm hemen kendi koduyla çalışsın
             Ek-Kurulum
             # yeni sürüm ilk kez çalışınca teknik alıcıya kısa "çalışıyor" e-postası (yalnız ona, rapor alıcılarına değil)
             if ((Durum 'bildirilen-surum') -ne [string](Surum)) {
@@ -568,4 +594,4 @@ try {
             Durum 'son-calisma' ($simdi.ToString('s'))
         }
     }
-} catch { Log ("HATA [" + $Islem + "] " + $_.Exception.Message); throw } finally { VSS-Birak }
+} catch { Log ("HATA [" + $Islem + "] " + $_.Exception.Message); throw } finally { VSS-Birak; if ($script:Kilit) { try { $script:Kilit.ReleaseMutex() } catch { } } }
