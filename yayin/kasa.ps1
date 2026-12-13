@@ -2,7 +2,8 @@
 #   kasa.ps1 sayim     → "Kasa Sayımı" (tek kutu: kasadaki nakit; günün son sayımı = gün sonu)  → veri\sayim.csv
 #   kasa.ps1 masraf    → "Kasadan Para Çıkışı" (masraf, avans, patron aldı…)    → veri\masraf.csv
 #   kasa.ps1 hatirlat  → Z girilmediyse kasiyere hatırlatma penceresi (her 15 dk, oturumdaki kullanıcı olarak)
-# Gün sınırı sabah 06:00: gece 00:00–05:59 arası girişler önceki güne yazılır.
+# Gün 00:00'da döner (kafe 03-04'te kapanır). Para çıkışı saatine göre o güne yazılır.
+# Kasa sayımı 00:00–02:00 arasında yapılırsa önceki günün gün sonu sayılır; Z 00:00–06:00 arasında girilirse önceki güne.
 param([string]$Mod = 'sayim')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $KOK = if ($env:UGURLU_KOK) { $env:UGURLU_KOK } else { Split-Path -Parent $PSCommandPath }
@@ -20,7 +21,9 @@ function Sayi($s) {
     return $null
 }
 function TL($d) { $d.ToString('N2', $tr) + ' ₺' }
-function IsGunu { $n = Get-Date; if ($n.Hour -lt 6) { $n.AddDays(-1).ToString('yyyy-MM-dd') } else { $n.ToString('yyyy-MM-dd') } }
+function Takvim { (Get-Date).ToString('yyyy-MM-dd') }
+function SayimGunu { $n = Get-Date; if ($n.Hour -lt 2) { $n.AddDays(-1).ToString('yyyy-MM-dd') } else { $n.ToString('yyyy-MM-dd') } }
+function ZGunu { $n = Get-Date; if ($n.Hour -lt 6) { $n.AddDays(-1).ToString('yyyy-MM-dd') } else { $n.ToString('yyyy-MM-dd') } }
 function Ayar { try { Get-Content (Join-Path $KOK 'ayar.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } }
 function Oku($ad) { $p = Join-Path $VERI $ad; if (Test-Path $p) { @(Import-Csv $p -Encoding UTF8) } else { @() } }
 function Yaz($ad, $kayit) { New-Item -ItemType Directory -Force $VERI | Out-Null; $kayit | Export-Csv (Join-Path $VERI $ad) -Append -NoTypeInformation -Encoding UTF8 }
@@ -68,9 +71,10 @@ switch ($Mod) {
         if ($null -eq $n) { Uyar 'Kasadaki nakdi yazın.'; $nakit.Focus(); return }
         if (-not $kim.Text.Trim()) { Uyar 'Adınızı yazın.'; $kim.Focus(); return }
         try {
-            Yaz 'sayim.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (IsGunu); tur = 'Sayım'; kasiyer = $kim.Text.Trim()
+            Yaz 'sayim.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (SayimGunu); tur = 'Sayım'; kasiyer = $kim.Text.Trim()
                 nakit = $n.ToString($inv); not_ = ''; kullanici = $env:USERNAME })
-            [Windows.Forms.MessageBox]::Show(('Kaydedildi: ' + (TL $n)), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
+            $ek = if ((Get-Date).Hour -lt 2) { "`n(dünün gün sonu sayımı)" } else { '' }
+            [Windows.Forms.MessageBox]::Show(('Kaydedildi: ' + (TL $n) + $ek), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
         } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
     })
     [void]$f.ShowDialog()
@@ -97,7 +101,7 @@ switch ($Mod) {
         if ($null -eq $t -or $t -le 0) { Uyar 'Tutarı yazın.'; $tutar.Focus(); return }
         if (-not $kim.Text.Trim()) { Uyar 'Adınızı yazın.'; $kim.Focus(); return }
         try {
-            Yaz 'masraf.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (IsGunu); tur = $script:secilen; tutar = $t.ToString($inv)
+            Yaz 'masraf.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (Takvim); tur = $script:secilen; tutar = $t.ToString($inv)
                 aciklama = $acik.Text.Trim(); kasiyer = $kim.Text.Trim(); kullanici = $env:USERNAME })
             [Windows.Forms.MessageBox]::Show(('Kaydedildi: ' + $script:secilen + ' ' + (TL $t)), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
         } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
@@ -111,7 +115,7 @@ switch ($Mod) {
     $esik = [TimeSpan]::ParseExact($saat, 'hh\:mm', $null); $s = (Get-Date).TimeOfDay
     $icinde = if ($esik.Hours -lt 6) { $s -ge $esik -and $s.Hours -lt 6 } else { $s -ge $esik -or $s.Hours -lt 6 }
     if (-not $icinde) { return }
-    $gun = IsGunu
+    $gun = ZGunu
     if (@(Oku 'z.csv' | Where-Object { $_.tarih -eq $gun }).Count) { return }
     $m = New-Object Threading.Mutex($false, 'Global\UgurluKafeHatirlat'); if (-not $m.WaitOne(0)) { return }
     try {

@@ -66,7 +66,7 @@ function Z-Gun($tarih) {      # o günün son girişi + kaç kez düzeltildiği
     return $son
 }
 
-# ---------- kasa sayımı + para çıkışı (kasa.ps1 yazar; gun = 06:00 sınırlı iş günü) ----------
+# ---------- kasa sayımı + para çıkışı (kasa.ps1 yazar; gün 00:00'da döner, gün sonu sayımı 00:00–02:00) ----------
 function Csv-Oku($ad) { $p = Join-Path $VERI $ad; if (Test-Path $p) { @(Import-Csv $p -Encoding UTF8) } else { @() } }
 function Kasa-Gun($tarih) {
     $ms = @(Csv-Oku 'masraf.csv' | Where-Object { $_.gun -eq $tarih })
