@@ -451,38 +451,71 @@ function Gunluk-Rapor($tarih) {
     $fis = ($(if (-not $o.z) { ' · Z GİRİLMEDİ' } else { '' }) + $(if ($o.iade.Count) { ' · ' + $o.iade.Count + ' STOK İADESİ' } else { '' }))
     Eposta $a.alicilar ($a.kafe + ' · ' + ([datetime]$tarih).ToString('dd.MM.yyyy') + ' günlük rapor' + $fis) (Gun-Html $o)
 }
-function Aylik-Rapor($ay, [switch]$Html) {      # $ay = 'YYYY-MM'
+function Aylik-Rapor($ay, [switch]$Html, [string]$Bilgi = '', [switch]$SistemYok) {   # $ay = 'YYYY-MM'. Tek A4 sayfa; e-postada da çalışır (yalnız satır içi stil, SVG yok)
     $a = Ayar; $bas = [datetime]::ParseExact($ay + '-01', 'yyyy-MM-dd', $null); $tr = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
-    $sat = ''; $tp = 0; $tk = 0; $tf = 0; $girilmeyen = 0; $topSil = 0; $topIade = 0; $acikGun = 0; $iadeUrun = @{}
+    # renkler (dataviz varsayılan paleti: kategorik 1-2 + durum renkleri; metin hep metin renginde)
+    $C1 = '#257de0'; $C2 = '#f47230'; $TX = '#191919'; $T2 = '#666666'; $GRI = '#e6e8eb'; $KRT = '#dc3c3d'; $UYR = '#c77700'
+    $gun = @(); $tp = 0; $tk = 0; $tf = 0; $zYok = 0; $sYok = 0; $topSil = 0; $topIade = 0; $acikGun = 0; $iadeUrun = @{}; $max = 1; $det = @()
     for ($g = $bas; $g -lt $bas.AddMonths(1) -and $g -lt (Get-Date).Date; $g = $g.AddDays(1)) {
-        $gs = $g.ToString('yyyy-MM-dd'); $o = Gun-Ozeti $gs
-        $pt = if ($o.pc) { [decimal]$o.pc.toplam } else { $null }
-        if ($o.z) { $tk += [decimal]$o.z.kart } else { $girilmeyen++ }; if ($pt) { $tp += $pt }
-        $k = Kasa-Gun $gs; $fark = $null
-        if ($k.son -and $o.z -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - [decimal]$o.z.kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
-        $silAdet = 0; foreach ($s in $o.silinen) { if ($s -match '^(\d+) ') { $silAdet += [int]$Matches[1] } else { $silAdet++ } }   # satır değil kayıt sayısı
+        $gs = $g.ToString('yyyy-MM-dd'); $o = Gun-Ozeti $gs; $k = Kasa-Gun $gs
+        $pt = if ($o.pc) { [decimal]$o.pc.toplam } else { $null }; $kart = if ($o.z) { [decimal]$o.z.kart } else { $null }
+        if ($null -ne $pt) { $tp += $pt; if ($pt -gt $max) { $max = $pt } }; if ($null -ne $kart) { $tk += $kart } else { $zYok++ }; if (-not $k.son) { $sYok++ }
+        $fark = $null; if ($k.son -and $null -ne $kart -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - $kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
+        $silAdet = 0; foreach ($s in $o.silinen) { if ($s -match '^(\d+) ') { $silAdet += [int]$Matches[1] } else { $silAdet++ } }
         $topSil += $silAdet; $topIade += $o.iade.Count
-        foreach ($s in $o.iade) { $iadeUrun[$s.urun] = 1 + [int]$iadeUrun[$s.urun] }
-        $not = @(); if (-not $o.z) { $not += 'Z yok' }; if (-not $k.son) { $not += 'sayım yok' }
-        if ($silAdet) { $not += ([string]$silAdet + ' silinen') }; if ($o.iade.Count) { $not += ([string]$o.iade.Count + ' stok iadesi') }
-        $hafta = if ($g.DayOfWeek -in 'Saturday', 'Sunday') { " style='background:#fafafa'" } else { '' }
-        $fr = if ($null -eq $fark) { '—' } elseif ([math]::Abs($fark) -le 1) { "<span style='color:#2e9e5b'>0</span>" } else { "<span style='color:" + $(if ($fark -lt 0) { '#c0392b' } else { '#e8830f' }) + "'>" + (TL $fark) + "</span>" }
-        $sat += "<tr$hafta><td>" + $g.ToString('dd.MM ddd', $tr) + "</td><td align=right>" + (TL $pt) + "</td><td align=right>" + $(if ($o.z) { TL $o.z.kart } else { '—' }) + "</td><td align=right>" + $(if ($null -ne $pt -and $o.z) { TL ($pt - [decimal]$o.z.kart) } else { '—' }) + "</td><td align=right>$fr</td><td style='color:#c0392b;font-size:12px'>" + ($not -join ' · ') + "</td></tr>"
+        foreach ($s in $o.iade) { $iadeUrun[$s.urun] = 1 + [int]$iadeUrun[$s.urun]; $det += [pscustomobject]@{ g = $g; tur = 'Stok iadesi'; saat = $s.saat; metin = $s.urun + $(if ($s.adet) { ' × ' + $s.adet } else { '' }) + ' · ' + $s.saat + ' · ' + $s.kasiyer } }
+        foreach ($s in $o.silinen) { $det += [pscustomobject]@{ g = $g; tur = 'Silinen'; metin = ($s -replace ' \(', ' · ' -replace ' kaydından hemen sonra, kayıt no ', ' sonrası · no ' -replace '\)$', ''); saat = $(if ($s -match '(\d\d:\d\d)') { $Matches[1] } else { '' }) } }
+        $gun += [pscustomobject]@{ g = $g; pt = $pt; kart = $kart; fark = $fark; sil = $silAdet; iade = $o.iade.Count; z = [bool]$o.z; sayim = [bool]$k.son }
     }
-    $ozet = "<table cellpadding=3 style='margin:6px 0 12px'>" +
-        "<tr><td>PanCafe toplam</td><td align=right><b>" + (TL $tp) + "</b></td></tr>" +
-        "<tr><td>Z kredi kartı</td><td align=right>" + (TL $tk) + "</td></tr>" +
-        "<tr><td>Nakit olmalı</td><td align=right>" + (TL ($tp - $tk)) + "</td></tr>" +
-        "<tr><td>Kasa farkı toplamı</td><td align=right style='color:" + $(if ($tf -lt -1) { '#c0392b' } elseif ($tf -gt 1) { '#e8830f' } else { '#2e9e5b' }) + "'><b>" + (TL $tf) + "</b>" + $(if ($acikGun) { " ($acikGun gün açık)" } else { '' }) + "</td></tr>" +
-        "<tr><td>Z girilmeyen gün</td><td align=right>$girilmeyen</td></tr>" +
-        "<tr><td>Kasa sayımı girilmeyen gün</td><td align=right>" + (Sayimsiz-Gun $bas) + "</td></tr>" +
-        "<tr><td>Silinen PanCafe kaydı</td><td align=right>$topSil</td></tr>" +
-        "<tr><td>Stok iadesi</td><td align=right>$topIade" + $(if ($iadeUrun.Count) { ' (' + ((($iadeUrun.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5) | ForEach-Object { [Net.WebUtility]::HtmlEncode($_.Key) + ' ' + $_.Value }) -join ', ') + ')' } else { '' }) + "</td></tr></table>"
-    $h = "<div style='$STIL'><div style='background:#1e73be;color:#fff;padding:8px 12px;font-size:16px;font-weight:bold'>" + $a.kafe + " · " + $bas.ToString('MMMM yyyy', $tr) + " aylık rapor</div><div style='margin:8px 12px'>" + $ozet +
-         "<table cellpadding=4 style='border-collapse:collapse;font-size:13px'><tr style='background:#f2f4f7'><th align=left>Gün</th><th>PanCafe</th><th>Z kredi kartı</th><th>Nakit olmalı</th><th>Kasa farkı</th><th align=left>Not</th></tr>$sat" +
-         "<tr style='font-weight:bold;border-top:2px solid #1e73be'><td>Toplam</td><td align=right>" + (TL $tp) + "</td><td align=right>" + (TL $tk) + "</td><td align=right>" + $(if ($tp) { TL ($tp - $tk) } else { '—' }) + "</td><td align=right>" + (TL $tf) + "</td><td></td></tr></table>" +
-         "<p style='color:#555;font-size:12px'>Kasa farkı = gün sonu sayımı + kasadan çıkan − (PanCafe − Z kredi kartı). Eksi = kasa açığı, artı = fazla.</p>" +
-         (Ay-Masraf $ay) + "<p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</p></div></div>"
+    $E = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
+    function Kutu($etiket, $deger, $alt = '', $buyuk = $false) {
+        "<td style='padding:6px 10px;background:#f6f7f9;border-radius:6px;vertical-align:top'><div style='font-size:11px;color:$T2'>$etiket</div><div style='font-size:" + $(if ($buyuk) { '22px' } else { '17px' }) + ";font-weight:600;color:$TX;font-variant-numeric:tabular-nums;white-space:nowrap'>$deger</div>" + $(if ($alt) { "<div style='font-size:10px;color:$T2'>$alt</div>" } else { '' }) + "</td><td style='width:6px'></td>"
+    }
+    $nakitOl = if ($zYok -lt $gun.Count) { TL ($tp - $tk) } else { '—' }
+    $farkMetin = if ($sYok -lt $gun.Count -and $zYok -lt $gun.Count) { $(if ($tf -lt -1) { "<span style='color:$KRT'>▼ " + (TL (-$tf)) + " açık</span>" } elseif ($tf -gt 1) { "<span style='color:$UYR'>▲ " + (TL $tf) + " fazla</span>" } else { "<span style='color:#0a8a1e'>✓ 0</span>" }) } else { '—' }
+    $h = "<div style='font-family:Segoe UI,Arial,sans-serif;color:$TX;max-width:720px'>"
+    $h += "<div style='background:#1e73be;color:#fff;padding:7px 12px;font-size:15px;font-weight:600'>" + (& $E $a.kafe) + " · " + $bas.ToString('MMMM yyyy', $tr) + " aylık rapor</div>"
+    if ($Bilgi) { $h += "<div style='margin:6px 0 0;padding:5px 10px;background:#fff6e5;color:#8a5a00;font-size:11px'>" + (& $E $Bilgi) + "</div>" }
+    $h += "<table style='border-collapse:separate;margin:8px 0 4px'><tr>" +
+          (Kutu 'PanCafe toplam' (TL $tp) ([string]$gun.Count + ' gün · günlük ort. ' + (TL ([math]::Round($tp / [math]::Max(1, @($gun | Where-Object { $null -ne $_.pt }).Count))))) $true) +
+          (Kutu 'Kredi kartı' $(if ($zYok -lt $gun.Count) { TL $tk } else { "<span style='font-size:12px;font-weight:400;color:$T2'>bankadan eklenecek</span>" }) $(if ($zYok -lt $gun.Count -and $tp) { '%' + [math]::Round(100 * $tk / $tp) + ' kart' } else { '' })) +
+          (Kutu 'Nakit olmalı' $nakitOl 'PanCafe − kart') +
+          (Kutu 'Kasa farkı' $farkMetin $(if ($acikGun) { "$acikGun gün açık" } else { '' })) + "</tr></table>"
+    $kontrol = @()
+    if (-not $SistemYok) { $kontrol += "Z girilmeyen gün <b>$zYok</b>"; $kontrol += "Sayım girilmeyen gün <b>$sYok</b>" }
+    $kontrol += "Silinen PanCafe kaydı <b>$topSil</b>"
+    $kontrol += "Stok iadesi <b>$topIade</b>" + $(if ($iadeUrun.Count) { ' (' + ((($iadeUrun.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 4) | ForEach-Object { (& $E $_.Key) + ' ' + $_.Value }) -join ', ') + ')' } else { '' })
+    $h += "<div style='font-size:11px;color:$T2;margin:2px 0 6px'>" + ($kontrol -join ' &nbsp;·&nbsp; ') + "</div>"
+    # gün gün: yığılmış çubuk (nakit + kart = PanCafe), değerler yanında
+    $W = 210
+    $h += "<div style='font-size:10px;color:$T2;margin:0 0 2px'><span style='display:inline-block;width:9px;height:9px;background:$C1;border-radius:2px'></span> Nakit &nbsp; <span style='display:inline-block;width:9px;height:9px;background:$C2;border-radius:2px'></span> Kredi kartı &nbsp; (çubuk boyu = PanCafe toplamı" + $(if ($zYok -eq $gun.Count) { '; kart bilgisi yokken tamamı mavi' } else { '' }) + ")</div>"
+    $h += "<table style='border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums'><tr style='color:$T2;text-align:right'><td style='text-align:left;padding:2px 6px 2px 0'>Gün</td><td></td><td style='padding:2px 6px'>PanCafe</td><td style='padding:2px 6px'>Kart</td><td style='padding:2px 6px'>Nakit olmalı</td><td style='padding:2px 6px'>Kasa farkı</td><td style='text-align:left;padding:2px 6px'>Not</td></tr>"
+    foreach ($r in $gun) {
+        $hs = $r.g.DayOfWeek -in 'Saturday', 'Sunday'; $bg = if ($hs) { 'background:#f6f7f9;' } else { '' }
+        $bar = ''
+        if ($null -ne $r.pt -and $r.pt -gt 0) {
+            $wt = [math]::Max(2, [math]::Round($W * $r.pt / $max))
+            if ($null -ne $r.kart -and $r.kart -gt 0) { $wk = [math]::Max(2, [math]::Round($wt * $r.kart / $r.pt)); $wn = [math]::Max(1, $wt - $wk - 2)
+                $bar = "<span style='display:inline-block;height:9px;width:${wn}px;background:$C1;vertical-align:middle'></span><span style='display:inline-block;height:9px;width:${wk}px;margin-left:2px;background:$C2;border-radius:0 3px 3px 0;vertical-align:middle'></span>" }
+            else { $bar = "<span style='display:inline-block;height:9px;width:${wt}px;background:$C1;border-radius:0 3px 3px 0;vertical-align:middle'></span>" }
+        }
+        $fr = if ($null -eq $r.fark) { "<span style='color:#b0b4ba'>—</span>" } elseif ([math]::Abs($r.fark) -le 1) { "<span style='color:#0a8a1e'>✓</span>" } elseif ($r.fark -lt 0) { "<span style='color:$KRT'>▼ " + (TL (-$r.fark)) + "</span>" } else { "<span style='color:$UYR'>▲ " + (TL $r.fark) + "</span>" }
+        $not = @(); if (-not $SistemYok) { if (-not $r.z) { $not += 'Z yok' }; if (-not $r.sayim) { $not += 'sayım yok' } }
+        if ($r.sil) { $not += ([string]$r.sil + ' silinen') }; if ($r.iade) { $not += ([string]$r.iade + ' iade') }
+        $h += "<tr style='$bg'><td style='padding:1px 6px 1px 4px;white-space:nowrap'>" + $r.g.ToString('dd.MM ddd', $tr) + "</td><td style='width:${W}px;padding:1px 4px'>$bar</td><td style='text-align:right;padding:1px 6px'>" + (TL $r.pt) + "</td><td style='text-align:right;padding:1px 6px;color:$T2'>" + $(if ($null -ne $r.kart) { TL $r.kart } else { '—' }) + "</td><td style='text-align:right;padding:1px 6px'>" + $(if ($null -ne $r.pt -and $null -ne $r.kart) { TL ($r.pt - $r.kart) } else { "<span style='color:#b0b4ba'>—</span>" }) + "</td><td style='text-align:right;padding:1px 6px;white-space:nowrap'>$fr</td><td style='padding:1px 6px;color:$KRT;white-space:nowrap'>" + ($not -join ' · ') + "</td></tr>"
+    }
+    $h += "<tr style='font-weight:600;border-top:2px solid #1e73be'><td style='padding:3px 6px 3px 4px'>Toplam</td><td></td><td style='text-align:right;padding:3px 6px'>" + (TL $tp) + "</td><td style='text-align:right;padding:3px 6px'>" + $(if ($zYok -lt $gun.Count) { TL $tk } else { '—' }) + "</td><td style='text-align:right;padding:3px 6px'>$nakitOl</td><td style='text-align:right;padding:3px 6px'>" + $(if ($sYok -lt $gun.Count -and $zYok -lt $gun.Count) { TL $tf } else { '—' }) + "</td><td></td></tr></table>"
+    # kasadan çıkan para: tek satır
+    $ms = @(Csv-Oku 'masraf.csv' | Where-Object { $_.gun -like "$ay-*" })
+    if ($ms.Count) { $mt = 0; $parca = foreach ($gr in ($ms | Group-Object tur | Sort-Object { ($_.Group | Measure-Object { [decimal]$_.tutar } -Sum).Sum } -Descending)) { $x = 0; foreach ($m in $gr.Group) { $x += [decimal]$m.tutar }; $mt += $x; (& $E $gr.Name) + ' ' + (TL $x) }
+        $h += "<div style='font-size:11px;margin:6px 0 0'><b>Kasadan çıkan para:</b> " + ($parca -join ' · ') + " · <b>toplam " + (TL $mt) + "</b></div>" }
+    # silinen kayıtlar ve stok iadeleri: iki sütun, küçük
+    if ($det.Count) {
+        $det = @($det | Sort-Object g, saat); $yari = [math]::Ceiling($det.Count / 2)
+        $sutun = { param($l) ($l | ForEach-Object { "<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>" + $_.g.ToString('dd.MM', $tr) + " <span style='color:" + $(if ($_.tur -eq 'Silinen') { $KRT } else { $UYR }) + "'>" + $_.tur + "</span> " + (& $E $_.metin) + "</div>" }) -join '' }
+        $h += "<div style='font-size:11px;font-weight:600;margin:8px 0 2px'>Silinen kayıtlar ve stok iadeleri</div><table style='font-size:9.5px;color:$TX;border-collapse:collapse;table-layout:fixed;width:720px'><tr><td style='vertical-align:top;width:360px;padding-right:8px'>" + (& $sutun $det[0..($yari - 1)]) + "</td><td style='vertical-align:top;width:360px'>" + $(if ($det.Count -gt 1) { & $sutun $det[$yari..($det.Count - 1)] } else { '' }) + "</td></tr></table>"
+    }
+    $h += "<div style='margin:6px 0 0;color:#999;font-size:9px'>Kasa farkı = gün sonu sayımı + kasadan çıkan − (PanCafe − kart). ▼ açık, ▲ fazla. Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</div></div>"
     if ($Html) { return $h }
     Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', $tr) + ' aylık rapor') $h
 }
