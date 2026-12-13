@@ -461,6 +461,7 @@ function Aylik-Rapor($ay, [switch]$Html) {      # $ay = 'YYYY-MM'
         $k = Kasa-Gun $gs; $fark = $null
         if ($k.son -and $o.z -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - [decimal]$o.z.kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
         $silAdet = 0; foreach ($s in $o.silinen) { if ($s -match '^(\d+) ') { $silAdet += [int]$Matches[1] } else { $silAdet++ } }   # satır değil kayıt sayısı
+        $topSil += $silAdet; $topIade += $o.iade.Count
         foreach ($s in $o.iade) { $iadeUrun[$s.urun] = 1 + [int]$iadeUrun[$s.urun] }
         $not = @(); if (-not $o.z) { $not += 'Z yok' }; if (-not $k.son) { $not += 'sayım yok' }
         if ($silAdet) { $not += ([string]$silAdet + ' silinen') }; if ($o.iade.Count) { $not += ([string]$o.iade.Count + ' stok iadesi') }
