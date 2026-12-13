@@ -66,6 +66,34 @@ function Z-Gun($tarih) {      # o günün son girişi + kaç kez düzeltildiği
     return $son
 }
 
+# ---------- kasa sayımı + para çıkışı (kasa.ps1 yazar; gun = 06:00 sınırlı iş günü) ----------
+function Csv-Oku($ad) { $p = Join-Path $VERI $ad; if (Test-Path $p) { @(Import-Csv $p -Encoding UTF8) } else { @() } }
+function Kasa-Gun($tarih) {
+    $ms = @(Csv-Oku 'masraf.csv' | Where-Object { $_.gun -eq $tarih })
+    $sy = @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $tarih })
+    $son = @($sy | Where-Object { $_.tur -eq 'Gün sonu' }) | Select-Object -Last 1
+    if (-not $son) { $son = $sy | Select-Object -Last 1 }
+    $a = Ayar; $dv = if ($a.PSObject.Properties['kasa_devir'] -and $a.kasa_devir) { [decimal]$a.kasa_devir } else { 0 }
+    $top = 0; foreach ($m in $ms) { $top += [decimal]$m.tutar }
+    [pscustomobject]@{ masraf = $ms; sayim = $sy; son = $son; msTop = $top; devir = $dv }
+}
+
+function Sayimsiz-Gun($bas) {
+    $var = @(Csv-Oku 'sayim.csv' | Where-Object { $_.tur -eq 'Gün sonu' } | ForEach-Object { $_.gun }); $n = 0
+    for ($g = $bas; $g -lt $bas.AddMonths(1) -and $g -lt (Get-Date).Date; $g = $g.AddDays(1)) { if ($var -notcontains $g.ToString('yyyy-MM-dd')) { $n++ } }
+    $n
+}
+function Ay-Masraf($ay) {
+    $ms = @(Csv-Oku 'masraf.csv' | Where-Object { $_.gun -like "$ay-*" })
+    if (-not $ms.Count) { return '<p>Kasadan para çıkışı kaydı yok.</p>' }
+    $h = "<p><b>Kasadan çıkan para</b></p><table cellpadding=3>"; $top = 0
+    foreach ($g in ($ms | Group-Object tur | Sort-Object { ($_.Group | Measure-Object { [decimal]$_.tutar } -Sum).Sum } -Descending)) {
+        $t = 0; foreach ($m in $g.Group) { $t += [decimal]$m.tutar }; $top += $t
+        $h += "<tr><td>" + [Net.WebUtility]::HtmlEncode($g.Name) + " (" + $g.Count + ")</td><td align=right>" + (TL $t) + "</td></tr>"
+    }
+    $h + "<tr style='font-weight:bold'><td>Toplam</td><td align=right>" + (TL $top) + "</td></tr></table>"
+}
+
 # ---------- PanCafe (okuyucu pancafe.ps1'de; keşiften sonra güncellemeyle gelir) ----------
 . (Join-Path $KOK 'pancafe.ps1')
 
@@ -138,6 +166,40 @@ function Nabiz-Gorevi {     # yoksa kur (Deep Freeze çözülmüşken kurulur; g
         Log 'nabız görevi kuruldu'
     }
 }
+function Hatirlat-Gorevi {   # Z hatırlatması: oturumdaki kullanıcının masaüstünde açılmalı → Kullanıcılar grubuyla çalışan görev
+    if (Get-ScheduledTask -TaskPath '\UgurluKafe\' -TaskName 'Hatirlat' -ErrorAction SilentlyContinue) { return }
+    $act = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ("`"$KOK\gizli.vbs`" `"$KOK\kasa.ps1`" hatirlat")
+    $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $pr = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+    $st = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 8)
+    Register-ScheduledTask -TaskPath '\UgurluKafe\' -TaskName 'Hatirlat' -Action $act -Trigger $trg -Principal $pr -Settings $st -Force | Out-Null
+    Log 'hatırlatma görevi kuruldu'
+}
+function Kisayol($ad, $betik, $arg, $simge) {
+    $p = "$env:PUBLIC\Desktop\$ad.lnk"
+    $ws = New-Object -ComObject WScript.Shell; $k = $ws.CreateShortcut($p)
+    $istenen = "`"$KOK\gizli.vbs`" `"$KOK\$betik`" $arg".Trim()
+    if ((Test-Path $p) -and $k.Arguments -eq $istenen) { return }
+    $k.TargetPath = "$env:SystemRoot\System32\wscript.exe"; $k.Arguments = $istenen; $k.WorkingDirectory = $KOK
+    $k.IconLocation = "$env:SystemRoot\System32\imageres.dll,$simge"; $k.Save()
+}
+function Ek-Kurulum {       # kurulumda ve her saat: eksik görev / kısayol / başlatıcı varsa tamamla (güncellemeyle gelen özellikler kendini kurar)
+    $vbs = Join-Path $KOK 'gizli.vbs'
+    if (-not (Test-Path $vbs)) {
+        @'
+' Uğurlu Kafe: PowerShell betiğini pencere açmadan çalıştırır. Kullanım: gizli.vbs betik.ps1 [arg...]
+Set a = WScript.Arguments
+c = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File """ & a(0) & """"
+For i = 1 To a.Count - 1 : c = c & " " & a(i) : Next
+CreateObject("WScript.Shell").Run c, 0, False
+'@ | Out-File $vbs -Encoding ascii
+    }
+    foreach ($is in @(
+        { Nabiz-Gorevi }, { Hatirlat-Gorevi },
+        { Kisayol 'Z Raporu Gir' 'zform.ps1' '' 76 }, { Kisayol 'Kasa Sayımı' 'kasa.ps1' 'sayim' 15 }, { Kisayol 'Kasadan Para Çıkışı' 'kasa.ps1' 'masraf' 81 })) {
+        try { & $is } catch { Log ("ek kurulum: " + $_.Exception.Message) }
+    }
+}
 function Diskler {
     Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object {
         [pscustomobject]@{ ad = $_.DeviceID; bos_gb = [math]::Round($_.FreeSpace / 1GB, 1); oran = [math]::Round(100 * $_.FreeSpace / [math]::Max($_.Size, 1)) }
@@ -202,7 +264,7 @@ function Bulut-Yedek($tarih) {
             } catch { Log ("bulut yedeği atlandı: " + $_.FullName) }
         }
         # Z kayıtları da yedeğe
-        $zc = Join-Path $VERI 'z.csv'; if (Test-Path $zc) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $zc, '_ugurlu\z.csv') }
+        foreach ($ad in 'z.csv', 'sayim.csv', 'masraf.csv') { $zc = Join-Path $VERI $ad; if (Test-Path $zc) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $zc, ('_ugurlu\' + $ad)) } }
     } finally { $z.Dispose() }
     $boy = (Get-Item $zip).Length
     $parcalar = @()
@@ -280,10 +342,30 @@ function Gun-Html($o) {
         $fissiz = [decimal]$pc.toplam - [decimal]$z.toplam
         $h += "<tr><td colspan=2><hr style='border:0;border-top:1px solid #ddd'></td></tr>"
         $h += Satir 'Fişsiz kalan' (TL $fissiz) ($(if ($fissiz -gt 1) { '#c0392b' } else { '#2e9e5b' })) $true
-        $h += Satir 'Kasada nakit olmalı' (TL ([decimal]$pc.toplam - [decimal]$z.kart)) '#1e73be' $true
+        $k0 = Kasa-Gun $o.tarih
+        $h += Satir $(if ($k0.msTop) { 'Kasada nakit olmalı (çıkışlar düşüldü)' } else { 'Kasada nakit olmalı' }) (TL ([decimal]$pc.toplam - [decimal]$z.kart - $k0.msTop + $k0.devir)) '#1e73be' $true
     }
     $h += '</table>'
     $uyari = @()
+    # --- kasa: sayım + para çıkışı ---
+    $k = Kasa-Gun $o.tarih
+    if ($k.masraf.Count -or $k.sayim.Count) {
+        $h += "<div style='margin:8px 12px 0;font-weight:bold;color:#1e73be'>Kasa</div><table style='margin:2px 12px;border-collapse:collapse'>"
+        foreach ($m in $k.masraf) { $h += Satir ('Çıkış · ' + [Net.WebUtility]::HtmlEncode($m.tur + $(if ($m.aciklama) { ' (' + $m.aciklama + ')' } else { '' }))) ((TL $m.tutar) + ' · ' + [Net.WebUtility]::HtmlEncode($m.kasiyer) + ' ' + $m.zaman.Substring(11, 5)) }
+        if ($k.masraf.Count) { $h += Satir 'Kasadan çıkan toplam' (TL $k.msTop) '#222' $true }
+        foreach ($s in $k.sayim) { $h += Satir ('Sayım · ' + $s.tur) ((TL $s.nakit) + ' · ' + [Net.WebUtility]::HtmlEncode($s.kasiyer) + ' ' + $s.zaman.Substring(11, 5)) }
+        if ($k.son -and $z) {
+            $fn = [decimal]$k.son.nakit + $k.msTop - $k.devir - [decimal]$z.nakit
+            $h += Satir 'Sayıma göre fişsiz nakit' (TL $fn) $(if ($fn -gt 1) { '#c0392b' } else { '#2e9e5b' }) $true
+        }
+        if ($k.son -and $z -and $pc) {
+            $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ([decimal]$pc.toplam - [decimal]$z.kart)
+            $h += Satir 'Kasa farkı (sayım − olması gereken)' (TL $fark) $(if ([math]::Abs($fark) -gt 1) { '#c0392b' } else { '#2e9e5b' }) $true
+            if ($fark -lt -1) { $uyari += ('Kasa AÇIĞI: ' + (TL (-$fark)) + ' (gün sonu sayımı ' + $k.son.kasiyer + ').') }
+        }
+        $h += '</table>'
+    }
+    if (-not @($k.sayim | Where-Object { $_.tur -eq 'Gün sonu' }).Count) { $uyari += 'Gün sonu kasa sayımı girilmedi.' }
     if (-not $z) { $uyari += 'Z raporu girilmedi.' }
     elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
     if ($z -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
@@ -316,7 +398,7 @@ function Aylik-Rapor($ay) {      # $ay = 'YYYY-MM'
     $h = "<div style='$STIL'><h3 style='color:#1e73be'>" + $a.kafe + " · " + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + " aylık rapor</h3>" +
          "<table cellpadding=4 style='border-collapse:collapse'><tr style='background:#f2f4f7'><th align=left>Gün</th><th>PanCafe</th><th>Z toplam</th><th>Z kart</th><th>Fişsiz</th><th></th></tr>$sat" +
          "<tr style='font-weight:bold;border-top:2px solid #1e73be'><td>Toplam</td><td align=right>" + (TL $tp) + "</td><td align=right>" + (TL $tz) + "</td><td align=right>" + (TL $tk) + "</td><td align=right>" + $(if ($tp) { TL ($tp - $tz) } else { '—' }) + "</td><td></td></tr></table>" +
-         "<p>Z girilmeyen gün: $girilmeyen</p><p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + "</p></div>"
+         "<p>Z girilmeyen gün: $girilmeyen · Gün sonu sayımı girilmeyen gün: " + (Sayimsiz-Gun $bas) + "</p>" + (Ay-Masraf $ay) + "<p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + "</p></div>"
     Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + ' aylık rapor') $h
 }
 
@@ -369,7 +451,7 @@ try {
         'yedek'  { Bulut-Yedek $(if ($Arg) { $Arg } else { (Get-Date).ToString('yyyy-MM-dd') }) }
         'saatlik' {
             try { Guncelle } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
-            try { Nabiz-Gorevi } catch { Log ("nabız görevi: " + $_.Exception.Message) }
+            Ek-Kurulum
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
