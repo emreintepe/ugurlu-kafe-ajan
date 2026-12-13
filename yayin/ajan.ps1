@@ -112,6 +112,37 @@ function PanCafe-Klasor {
 # ---------- saatlik veri kopyası (silinen kayıtların kanıtı) ----------
 $ATLA = '\.(exe|dll|ocx|chm|ico|png|jpe?g|gif|bmp|wav|mp3|ttf|manifest|cab|msi|zip|lnk|log)$'
 # PanCafe'nin kendi Backups (şifreli zip, ~500 MB), Sounds, Updates, Tools klasörleri alınmaz: veri Data\ altında (USDB.DAT, Firebird)
+# ---------- kilitli dosya okuma: PanCafe USDB.DAT'ı kilitli tutar → D:'nin geçici VSS anlık kopyasından kopyala ----------
+# Asıl dosyaya ve PanCafe'ye dokunulmaz. Anlık kopya çalışma sonunda silinir (VSS-Birak).
+$script:VSS = $null; $script:Kopyalar = @{}
+function VSS-Al($kok) {
+    if ($script:VSS) { return $script:VSS }
+    $r = ([wmiclass]'root\cimv2:Win32_ShadowCopy').Create($kok, 'ClientAccessible')
+    if ($r.ReturnValue -ne 0) { throw ("anlık kopya alınamadı (VSS kodu " + $r.ReturnValue + ")") }
+    $script:VSS = Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $r.ShadowID } | Select-Object -First 1
+    if (-not $script:VSS) { throw 'anlık kopya bulunamadı' }
+    Log ("anlık kopya alındı: " + $kok)
+    return $script:VSS
+}
+function VSS-Birak {
+    if ($script:VSS) { try { $script:VSS.Delete(); Log 'anlık kopya silindi' } catch { Log ("anlık kopya silinemedi: " + $_.Exception.Message) }; $script:VSS = $null }
+}
+function Kilitli-Kopya($yol) {     # okunabilir kopyanın yolu (bu çalışmada bir kez kopyalanır)
+    if ($script:Kopyalar[$yol]) { return $script:Kopyalar[$yol] }
+    $g = Join-Path $VERI 'fb\kopya'; New-Item -ItemType Directory -Force $g | Out-Null
+    $hedef = Join-Path $g ((Split-Path $yol -Leaf) + '.kopya')
+    if (Test-Path $hedef) { try { Remove-Item $hedef -Force } catch { $hedef = Join-Path $g ((Split-Path $yol -Leaf) + '.kopya2'); Remove-Item $hedef -Force -ErrorAction SilentlyContinue } }
+    $s = VSS-Al ((Split-Path $yol -Qualifier) + '\')
+    $kaynak = $s.DeviceObject + $yol.Substring(2)
+    $o = cmd /c copy /y "$kaynak" "$hedef" 2>&1
+    if (-not (Test-Path $hedef)) { throw ("anlık kopyadan alınamadı: " + ($o -join ' ')) }
+    $script:Kopyalar[$yol] = $hedef
+    return $hedef
+}
+function Dosya-Ac($yol) {           # önce doğrudan, kilitliyse anlık kopyadan
+    try { return [IO.File]::Open($yol, 'Open', 'Read', 'ReadWrite,Delete') }
+    catch { return [IO.File]::Open((Kilitli-Kopya $yol), 'Open', 'Read', 'ReadWrite') }
+}
 function Veri-Dosyalari($k) {
     $d = Join-Path $k 'Data'
     @(if (Test-Path $d) { Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue }) +
@@ -129,7 +160,7 @@ function Yedek-Al {
     Veri-Dosyalari $k | ForEach-Object {
         $f = $_
         try {
-            $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+            $fs = Dosya-Ac $f.FullName
             try { $ms = New-Object IO.MemoryStream; $fs.CopyTo($ms) } finally { $fs.Close() }
             $bayt = $ms.ToArray(); $h = ([BitConverter]::ToString($sha.ComputeHash($bayt))).Replace('-', '')
             $goreli = $f.FullName.Substring($k.Length).TrimStart('\')
@@ -269,7 +300,7 @@ function Bulut-Yedek($tarih) {
     try {
         Veri-Dosyalari $k | ForEach-Object {
             try {
-                $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+                $fs = Dosya-Ac $_.FullName
                 try { $e = $z.CreateEntry($_.FullName.Substring($k.Length).TrimStart('\'), 'Optimal'); $es = $e.Open(); try { $fs.CopyTo($es) } finally { $es.Close() } } finally { $fs.Close() }
                 $adet++
             } catch { Log ("bulut yedeği atlandı: " + $_.FullName) }
@@ -419,7 +450,7 @@ function FB-Isql {
 }
 function FB-Sorgu($sql, $sure = 120) {
     $isql = FB-Isql; if (-not $isql) { throw 'isql.exe bulunamadı' }
-    $db = Join-Path (PanCafe-Klasor) 'Data\USDB.DAT'
+    $db = Kilitli-Kopya (Join-Path (PanCafe-Klasor) 'Data\USDB.DAT')
     $a = Ayar; $kul = if ($a.fb_kullanici) { $a.fb_kullanici } else { 'SYSDBA' }; $sif = if ($a.fb_sifre) { $a.fb_sifre } else { 'masterkey' }
     $g = Join-Path $VERI 'fb'; New-Item -ItemType Directory -Force $g | Out-Null
     $gir = Join-Path $g 'sorgu.sql'; $cik = Join-Path $g 'cikti.txt'; Remove-Item $cik -ErrorAction SilentlyContinue
@@ -437,7 +468,7 @@ function FB-Sorgu($sql, $sure = 120) {
 function FB-Kesif {
     $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
     K ("Firebird yapı keşfi · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME)
-    K ("isql: " + (FB-Isql)); K ("veritabanı: " + (Join-Path (PanCafe-Klasor) 'Data\USDB.DAT'))
+    K ("isql: " + (FB-Isql)); K ("veritabanı: " + (Join-Path (PanCafe-Klasor) 'Data\USDB.DAT') + " (anlık kopyadan okunur)")
     K "`n== Kökteki küçük dosyalar (ayar dosyası olabilir; içerik yok) =="
     Get-ChildItem (PanCafe-Klasor) -File | Where-Object { $_.Length -lt 2MB } | ForEach-Object { K ("  {0,10:N0}  {1}" -f $_.Length, $_.Name) }
     try {
@@ -450,7 +481,7 @@ function FB-Kesif {
         K "`n== Tetikleyiciler ve sayaçlar =="
         K (FB-Sorgu "SELECT TRIM(RDB`$TRIGGER_NAME), TRIM(RDB`$RELATION_NAME), RDB`$TRIGGER_TYPE FROM RDB`$TRIGGERS WHERE COALESCE(RDB`$SYSTEM_FLAG,0)=0; SELECT TRIM(RDB`$GENERATOR_NAME) FROM RDB`$GENERATORS WHERE COALESCE(RDB`$SYSTEM_FLAG,0)=0;")
         $sonuc = 'bağlandı'
-    } catch { K ("`nBAĞLANAMADI: " + $_.Exception.Message); K "Varsayılan kullanıcı/şifre (SYSDBA) değiştirilmiş olabilir; ayar.json'a fb_kullanici / fb_sifre yazılırsa yeniden denenir."; $sonuc = 'bağlanamadı' }
+    } catch { K ("`nBAĞLANAMADI: " + $_.Exception.Message); K "Kilitli dosya / anlık kopya hatası olabilir; ya da varsayılan kullanıcı/şifre (SYSDBA) değiştirilmiş olabilir (ayar.json fb_kullanici / fb_sifre)."; $sonuc = 'bağlanamadı' }
     $dosya = Join-Path $VERI ("fb-kesif-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt"); [IO.File]::WriteAllText($dosya, $c.ToString(), [Text.Encoding]::UTF8)
     Eposta (Ayar).teknik_alici ((Ayar).kafe + ' · Firebird yapı keşfi (' + $sonuc + ')') "<p>Ekte PanCafe veritabanının yapısı var (tablo/sütun adları, satır sayıları; müşteri verisi yok).</p>" @($dosya)
     return $sonuc
@@ -509,7 +540,7 @@ try {
                 try {
                     $a0 = Ayar; $tek = if ($a0.teknik_alici) { $a0.teknik_alici } else { @($a0.alicilar)[0] }
                     $pcv = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
-                    $fbd = if (Durum 'fbkesif') { 'yapıldı ' + (Durum 'fbkesif') } else { 'henüz yok (deneme ' + ('0' + (Durum 'fbkesif-deneme')) + ')' }
+                    $fbd = if (Durum 'fbkesif2') { 'yapıldı ' + (Durum 'fbkesif2') } else { 'henüz yok (deneme ' + ('0' + (Durum 'fbkesif2-deneme')) + ')' }
                     $hata = if (Test-Path $GUNLUK) { @(Get-Content $GUNLUK -Tail 300 -Encoding UTF8 | Select-Object -Last 6) } else { @() }
                     $h0 = "<div style='font-family:Segoe UI,Arial;font-size:14px'><p>Ajan sürüm <b>" + (Surum) + "</b> " + $env:COMPUTERNAME + " bilgisayarında çalışıyor (" + (Get-Date -Format 'dd.MM.yyyy HH:mm') + ").</p><p>PanCafe sunucusu: " + $(if ($pcv) { 'açık' } else { 'KAPALI' }) + "<br>Firebird keşfi: $fbd<br>Klasör: $KOK</p>" +
                           $(if ($hata.Count) { "<p style='color:#555;font-size:12px'>Son günlük satırları:<br>" + (($hata | ForEach-Object { [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + "</p>" } else { '' }) + "</div>"
@@ -519,7 +550,7 @@ try {
             }
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
-            if ((Durum 'fbkesif') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif-deneme') -eq '2') { Durum 'fbkesif' ($simdi.ToString('s')) } else { Durum 'fbkesif-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }
+            if ((Durum 'fbkesif2') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif2-deneme') -eq '2') { Durum 'fbkesif2' ($simdi.ToString('s')) } else { Durum 'fbkesif2-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif2-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
@@ -537,4 +568,4 @@ try {
             Durum 'son-calisma' ($simdi.ToString('s'))
         }
     }
-} catch { Log ("HATA [" + $Islem + "] " + $_.Exception.Message); throw }
+} catch { Log ("HATA [" + $Islem + "] " + $_.Exception.Message); throw } finally { VSS-Birak }
