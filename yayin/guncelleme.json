@@ -1,6 +1,6 @@
 {
-    "surum":  8,
-    "tarih":  "2026-12-13T11:29:15",
+    "surum":  9,
+    "tarih":  "2026-12-13T12:55:24",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
@@ -16,7 +16,7 @@
                      },
                      {
                          "ad":  "kasa.ps1",
-                         "sha256":  "FD8850BB2B22E52C57384CA993855062F68B072E311E73E5B72130559AC4E62D"
+                         "sha256":  "509E56AD0EE8B180F3D39ED3783FFCC8A7F0664ABCF14806E7339973AE54EA2B"
                      }
                  ]
 }

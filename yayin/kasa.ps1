@@ -105,9 +105,12 @@ switch ($Mod) {
     [void]$f.ShowDialog()
 }'hatirlat' {
     # yalnız hatırlatma saatinden sabah 06:00'ya kadar; o iş günü için Z yoksa
-    $a = Ayar; $saat = if ($a -and $a.z_hatirlatma) { [string]$a.z_hatirlatma } else { '23:30' }
-    $n = Get-Date; $esik = [datetime]::ParseExact($n.ToString('yyyy-MM-dd') + ' ' + $saat, 'yyyy-MM-dd HH:mm', $null)
-    if (-not ($n -ge $esik -or $n.Hour -lt 6)) { return }
+    # kafe gece yarısından sonra kapanır: varsayılan 00:30. İlk pakette ayar 23:30 gitti; o değer 00:30 sayılır.
+    $a = Ayar; $saat = if ($a -and $a.z_hatirlatma) { [string]$a.z_hatirlatma } else { '00:30' }
+    if ($saat -eq '23:30') { $saat = '00:30' }
+    $esik = [TimeSpan]::ParseExact($saat, 'hh\:mm', $null); $s = (Get-Date).TimeOfDay
+    $icinde = if ($esik.Hours -lt 6) { $s -ge $esik -and $s.Hours -lt 6 } else { $s -ge $esik -or $s.Hours -lt 6 }
+    if (-not $icinde) { return }
     $gun = IsGunu
     if (@(Oku 'z.csv' | Where-Object { $_.tarih -eq $gun }).Count) { return }
     $m = New-Object Threading.Mutex($false, 'Global\UgurluKafeHatirlat'); if (-not $m.WaitOne(0)) { return }
