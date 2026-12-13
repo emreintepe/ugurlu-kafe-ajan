@@ -454,12 +454,12 @@ function Gunluk-Rapor($tarih) {
 function Aylik-Rapor($ay, [switch]$Html, [string]$Bilgi = '', [switch]$SistemYok) {   # $ay = 'YYYY-MM'. Tek A4 sayfa; e-postada da çalışır (yalnız satır içi stil, SVG yok)
     $a = Ayar; $bas = [datetime]::ParseExact($ay + '-01', 'yyyy-MM-dd', $null); $tr = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
     # renkler (dataviz varsayılan paleti: kategorik 1-2 + durum renkleri; metin hep metin renginde)
-    $C1 = '#257de0'; $C2 = '#f47230'; $TX = '#191919'; $T2 = '#666666'; $GRI = '#e6e8eb'; $KRT = '#dc3c3d'; $UYR = '#c77700'
-    $gun = @(); $tp = 0; $tk = 0; $tf = 0; $zYok = 0; $sYok = 0; $topSil = 0; $topIade = 0; $acikGun = 0; $iadeUrun = @{}; $max = 1; $det = @()
+    $TON = '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#0f4a96'; $TX = '#191919'; $T2 = '#666666'; $GRI = '#e6e8eb'; $KRT = '#dc3c3d'; $UYR = '#c77700'
+    $gun = @(); $tp = 0; $tk = 0; $tf = 0; $zYok = 0; $sYok = 0; $topSil = 0; $topIade = 0; $acikGun = 0; $iadeUrun = @{}; $max = 1; $min = $null; $det = @()
     for ($g = $bas; $g -lt $bas.AddMonths(1) -and $g -lt (Get-Date).Date; $g = $g.AddDays(1)) {
         $gs = $g.ToString('yyyy-MM-dd'); $o = Gun-Ozeti $gs; $k = Kasa-Gun $gs
         $pt = if ($o.pc) { [decimal]$o.pc.toplam } else { $null }; $kart = if ($o.z) { [decimal]$o.z.kart } else { $null }
-        if ($null -ne $pt) { $tp += $pt; if ($pt -gt $max) { $max = $pt } }; if ($null -ne $kart) { $tk += $kart } else { $zYok++ }; if (-not $k.son) { $sYok++ }
+        if ($null -ne $pt) { $tp += $pt; if ($pt -gt $max) { $max = $pt }; if ($null -eq $min -or $pt -lt $min) { $min = $pt } }; if ($null -ne $kart) { $tk += $kart } else { $zYok++ }; if (-not $k.son) { $sYok++ }
         $fark = $null; if ($k.son -and $null -ne $kart -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - $kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
         $silAdet = 0; foreach ($s in $o.silinen) { if ($s -match '^(\d+) ') { $silAdet += [int]$Matches[1] } else { $silAdet++ } }
         $topSil += $silAdet; $topIade += $o.iade.Count
@@ -488,16 +488,15 @@ function Aylik-Rapor($ay, [switch]$Html, [string]$Bilgi = '', [switch]$SistemYok
     $h += "<div style='font-size:11px;color:$T2;margin:2px 0 6px'>" + ($kontrol -join ' &nbsp;·&nbsp; ') + "</div>"
     # gün gün: yığılmış çubuk (nakit + kart = PanCafe), değerler yanında
     $W = 210
-    $h += "<div style='font-size:10px;color:$T2;margin:0 0 2px'><span style='display:inline-block;width:9px;height:9px;background:$C1;border-radius:2px'></span> Nakit &nbsp; <span style='display:inline-block;width:9px;height:9px;background:$C2;border-radius:2px'></span> Kredi kartı &nbsp; (çubuk boyu = PanCafe toplamı" + $(if ($zYok -eq $gun.Count) { '; kart bilgisi yokken tamamı mavi' } else { '' }) + ")</div>"
+    $h += "<div style='font-size:10px;color:$T2;margin:0 0 2px'>Çubuk boyu ve rengi günün PanCafe cirosu: " + ((0..4 | ForEach-Object { "<span style='display:inline-block;width:14px;height:9px;background:$($TON[$_]);vertical-align:middle'></span>" }) -join '') + " &nbsp;açık = düşük (" + (TL $min) + "), koyu = yüksek (" + (TL $max) + ")</div>"
     $h += "<table style='border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums'><tr style='color:$T2;text-align:right'><td style='text-align:left;padding:2px 6px 2px 0'>Gün</td><td></td><td style='padding:2px 6px'>PanCafe</td><td style='padding:2px 6px'>Kart</td><td style='padding:2px 6px'>Nakit olmalı</td><td style='padding:2px 6px'>Kasa farkı</td><td style='text-align:left;padding:2px 6px'>Not</td></tr>"
     foreach ($r in $gun) {
         $hs = $r.g.DayOfWeek -in 'Saturday', 'Sunday'; $bg = if ($hs) { 'background:#f6f7f9;' } else { '' }
         $bar = ''
         if ($null -ne $r.pt -and $r.pt -gt 0) {
             $wt = [math]::Max(2, [math]::Round($W * $r.pt / $max))
-            if ($null -ne $r.kart -and $r.kart -gt 0) { $wk = [math]::Max(2, [math]::Round($wt * $r.kart / $r.pt)); $wn = [math]::Max(1, $wt - $wk - 2)
-                $bar = "<span style='display:inline-block;height:9px;width:${wn}px;background:$C1;vertical-align:middle'></span><span style='display:inline-block;height:9px;width:${wk}px;margin-left:2px;background:$C2;border-radius:0 3px 3px 0;vertical-align:middle'></span>" }
-            else { $bar = "<span style='display:inline-block;height:9px;width:${wt}px;background:$C1;border-radius:0 3px 3px 0;vertical-align:middle'></span>" }
+            $adim = if ($max -gt $min) { [math]::Min(4, [math]::Floor(5 * ($r.pt - $min) / ($max - $min + 0.01))) } else { 2 }
+            $bar = "<span style='display:inline-block;height:9px;width:${wt}px;background:$($TON[$adim]);border-radius:0 3px 3px 0;vertical-align:middle'></span>"
         }
         $fr = if ($null -eq $r.fark) { "<span style='color:#b0b4ba'>—</span>" } elseif ([math]::Abs($r.fark) -le 1) { "<span style='color:#0a8a1e'>✓</span>" } elseif ($r.fark -lt 0) { "<span style='color:$KRT'>▼ " + (TL (-$r.fark)) + "</span>" } else { "<span style='color:$UYR'>▲ " + (TL $r.fark) + "</span>" }
         $not = @(); if (-not $SistemYok) { if (-not $r.z) { $not += 'Z yok' }; if (-not $r.sayim) { $not += 'sayım yok' } }
