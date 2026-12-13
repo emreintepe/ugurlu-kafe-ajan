@@ -345,7 +345,7 @@ function Gun-Html($o) {
     } else { $h += Satir 'PanCafe toplam' 'henüz okunmuyor' '#999' }
     if ($z) {
         $h += Satir 'Yazar kasa (Z)' (TL $z.toplam) '#222' $true
-        $h += Satir '&nbsp;&nbsp;internet / gıda' ((TL $z.internet) + ' / ' + (TL $z.gida))
+        if ($z.internet -and $z.gida) { $h += Satir '&nbsp;&nbsp;internet / gıda' ((TL $z.internet) + ' / ' + (TL $z.gida)) }
         $h += Satir '&nbsp;&nbsp;kart / nakit' ((TL $z.kart) + ' / ' + (TL $z.nakit))
         $h += Satir '&nbsp;&nbsp;Z no · fiş' ($z.z_no + ' · ' + $z.fis_adedi)
     } else { $h += Satir 'Yazar kasa (Z)' 'GİRİLMEDİ' '#c0392b' $true }
@@ -379,7 +379,7 @@ function Gun-Html($o) {
     if (-not $k.sayim.Count) { $uyari += 'Kasa sayımı girilmedi.' }
     if (-not $z) { $uyari += 'Z raporu girilmedi.' }
     elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
-    if ($z -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
+    if ($z -and $z.internet -and $z.gida -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
     if ($z -and [math]::Abs([decimal]$z.kart + [decimal]$z.nakit - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: kart + nakit, toplamı tutmuyor.' }
     if ($pc -and $z -and [decimal]$pc.kart -eq 0 -and [decimal]$z.kart -gt 0) { $uyari += 'PanCafe kart tahsilatını nakit yazıyor.' }
     foreach ($s in $o.silinen) { $uyari += ('Silinen / değiştirilen kayıt: ' + $s) }
