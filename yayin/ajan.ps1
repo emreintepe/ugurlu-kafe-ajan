@@ -557,6 +557,27 @@ function FB-Ornek {          # bir kez: son 10 günün TOPLAMLARI (isim / üye /
     $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
     Eposta @($tek) ($a.kafe + ' · PanCafe veri örneği') "<p>Son 10 günün toplamları ekte (kişi / üye bilgisi yok).</p>" @($dosya)
 }
+function Madenci-Kontrol {   # bir kez, salt okunur: PanCafe kripto madenciliği hangi bilgisayarlarda açık (cüzdan adresi / şifre gönderilmez)
+    $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
+    K ("PanCafe madencilik kontrolü · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME)
+    $p = @(
+        @('Madencilik profili atanmış bilgisayarlar', "SELECT NAME, MINERPROFILEID, TERMINALSTATUS FROM TERMINALS WHERE COALESCE(MINERPROFILEID, 0) > 0 ORDER BY NAME;"),
+        @('Bütün bilgisayarlarda profil dağılımı', "SELECT COALESCE(MINERPROFILEID, 0) AS PROFIL, COUNT(*) FROM TERMINALS GROUP BY 1;"),
+        @('Profiller (havuz adresi; işçi adı / şifre yok)', "SELECT p.ID, SUBSTRING(p.NAME FROM 1 FOR 30), SUBSTRING(c.SHORTNAME FROM 1 FOR 10), SUBSTRING(p.POOL FROM 1 FOR 60), p.WALLETID, p.MINERID, p.GPUTYPE, p.OCMODE FROM MINERPROFILES p LEFT JOIN MINERCOINS c ON c.ID = p.COINID ORDER BY p.ID;"),
+        @('Cüzdanlar (yalnız ad, coin, adres uzunluğu)', "SELECT w.ID, SUBSTRING(w.NAME FROM 1 FOR 30), SUBSTRING(c.SHORTNAME FROM 1 FOR 10), CHAR_LENGTH(COALESCE(w.ADDRESS, '')) FROM MINERWALLETS w LEFT JOIN MINERCOINS c ON c.ID = w.COINID ORDER BY w.ID;"),
+        @('Madencilik ayarları (VARIABLES)', "SELECT SUBSTRING(VNAME FROM 1 FOR 40), SUBSTRING(VVALUE FROM 1 FOR 40) FROM VARIABLES WHERE (UPPER(VNAME) CONTAINING 'MINER' OR UPPER(VNAME) CONTAINING 'MINING' OR UPPER(VNAME) CONTAINING 'COIN') AND NOT (UPPER(VNAME) CONTAINING 'PASS' OR UPPER(VNAME) CONTAINING 'KEY' OR UPPER(VNAME) CONTAINING 'WALLET' OR UPPER(VNAME) CONTAINING 'ADDR') ORDER BY 1;")
+    )
+    foreach ($s in $p) { K ("`n== " + $s[0] + " =="); try { K (FB-Sorgu $s[1] 120) } catch { K ("HATA: " + $_.Exception.Message) } }
+    K "`n== Bu bilgisayarda (MASTER) çalışan madenci programı =="
+    $m = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)miner|xmrig|t-rex|trex|nbminer|gminer|phoenix|teamred|nanominer|ethminer|bminer' })
+    if ($m.Count) { $m | ForEach-Object { K ("{0} pid={1} {2}" -f $_.ProcessName, $_.Id, $_.Path) } } else { K 'yok' }
+    K "`n== PanCafe klasöründe madencilikle ilgili klasör / dosya =="
+    $k = PanCafe-Klasor
+    if ($k) { $d = @(Get-ChildItem $k -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)miner|mining|xmrig' } | Select-Object -First 30); if ($d.Count) { $d | ForEach-Object { K ("{0,12:N0}  {1:yyyy-MM-dd}  {2}" -f $(if ($_.PSIsContainer) { 0 } else { $_.Length }), $_.LastWriteTime, $_.FullName.Substring($k.Length)) } } else { K 'yok' } }
+    $dosya = Join-Path $VERI ("madenci-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt"); [IO.File]::WriteAllText($dosya, $c.ToString(), [Text.Encoding]::UTF8)
+    $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
+    Eposta @($tek) ($a.kafe + ' · PanCafe madencilik kontrolü') "<p>PanCafe'de kripto madenciliğinin hangi bilgisayarlarda açık olduğu ekte (salt okunur; cüzdan adresi ve şifre yok).</p>" @($dosya)
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -648,6 +669,7 @@ try {
                     Durum 'gecmis-2026-11' ($simdi.ToString('s'))
                 } catch { Log ("kasım: " + $_.Exception.Message) }
             }
+            if ((Durum 'madenci') -eq '' -and (PanCafe-Klasor)) { try { Madenci-Kontrol; Durum 'madenci' ($simdi.ToString('s')) } catch { Log ("madenci: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
