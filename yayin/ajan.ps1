@@ -504,6 +504,19 @@ try {
         'saatlik' {
             try { Guncelle } catch { Log ("güncelleme denetimi: " + $_.Exception.Message) }
             Ek-Kurulum
+            # yeni sürüm ilk kez çalışınca teknik alıcıya kısa "çalışıyor" e-postası (yalnız ona, rapor alıcılarına değil)
+            if ((Durum 'bildirilen-surum') -ne [string](Surum)) {
+                try {
+                    $a0 = Ayar; $tek = if ($a0.teknik_alici) { $a0.teknik_alici } else { @($a0.alicilar)[0] }
+                    $pcv = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
+                    $fbd = if (Durum 'fbkesif') { 'yapıldı ' + (Durum 'fbkesif') } else { 'henüz yok (deneme ' + ('0' + (Durum 'fbkesif-deneme')) + ')' }
+                    $hata = if (Test-Path $GUNLUK) { @(Get-Content $GUNLUK -Tail 300 -Encoding UTF8 | Select-Object -Last 6) } else { @() }
+                    $h0 = "<div style='font-family:Segoe UI,Arial;font-size:14px'><p>Ajan sürüm <b>" + (Surum) + "</b> " + $env:COMPUTERNAME + " bilgisayarında çalışıyor (" + (Get-Date -Format 'dd.MM.yyyy HH:mm') + ").</p><p>PanCafe sunucusu: " + $(if ($pcv) { 'açık' } else { 'KAPALI' }) + "<br>Firebird keşfi: $fbd<br>Klasör: $KOK</p>" +
+                          $(if ($hata.Count) { "<p style='color:#555;font-size:12px'>Son günlük satırları:<br>" + (($hata | ForEach-Object { [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + "</p>" } else { '' }) + "</div>"
+                    Eposta @($tek) ($a0.kafe + ' · sürüm ' + (Surum) + ' çalışıyor') $h0
+                    Durum 'bildirilen-surum' ([string](Surum))
+                } catch { Log ("sürüm bildirimi: " + $_.Exception.Message) }
+            }
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
             if ((Durum 'fbkesif') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif-deneme') -eq '2') { Durum 'fbkesif' ($simdi.ToString('s')) } else { Durum 'fbkesif-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }

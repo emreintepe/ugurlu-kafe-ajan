@@ -1,10 +1,10 @@
 {
-    "surum":  16,
-    "tarih":  "2026-12-13T13:54:24",
+    "surum":  17,
+    "tarih":  "2026-12-13T14:04:08",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
-                         "sha256":  "523ECC5018D47C305F4CB2FC56A51CD904E110688E092061DB4BA402838E4539"
+                         "sha256":  "E5E367D46D4842E560BF951B972ADA68DC3D42D8E4E693CE8FDDB5636B2AA3C8"
                      },
                      {
                          "ad":  "pancafe.ps1",
