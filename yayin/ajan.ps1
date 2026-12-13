@@ -111,6 +111,13 @@ function PanCafe-Klasor {
 
 # ---------- saatlik veri kopyası (silinen kayıtların kanıtı) ----------
 $ATLA = '\.(exe|dll|ocx|chm|ico|png|jpe?g|gif|bmp|wav|mp3|ttf|manifest|cab|msi|zip|lnk|log)$'
+# PanCafe'nin kendi Backups (şifreli zip, ~500 MB), Sounds, Updates, Tools klasörleri alınmaz: veri Data\ altında (USDB.DAT, Firebird)
+function Veri-Dosyalari($k) {
+    $d = Join-Path $k 'Data'
+    @(if (Test-Path $d) { Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue }) +
+    @(Get-ChildItem $k -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB }) |
+        Where-Object { $_ -and $_.FullName -notmatch $ATLA -and $_.FullName -notmatch '\\UgurluKafe\\' }
+}
 function Yedek-Al {
     $k = PanCafe-Klasor
     if (-not $k) { Log 'PanCafe klasörü bulunamadı, kopya alınmadı'; return }
@@ -119,7 +126,7 @@ function Yedek-Al {
     $onceki = @{}
     if (Test-Path $ozetDosya) { Import-Csv $ozetDosya -Encoding UTF8 | ForEach-Object { $onceki[$_.dosya] = $_ } }
     $sha = [Security.Cryptography.SHA256]::Create(); $yeni = @(); $uyari = @()
-    Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $ATLA -and $_.FullName -notmatch '\\UgurluKafe\\' } | ForEach-Object {
+    Veri-Dosyalari $k | ForEach-Object {
         $f = $_
         try {
             $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite,Delete')
@@ -129,7 +136,8 @@ function Yedek-Al {
             $o = $onceki[$goreli]
             if (-not $o -or $o.sha256 -ne $h) {
                 $yol = Join-Path $hedef $goreli; New-Item -ItemType Directory -Force (Split-Path $yol -Parent) | Out-Null
-                [IO.File]::WriteAllBytes($yol, $bayt)
+                $gz = New-Object IO.Compression.GZipStream([IO.File]::Create($yol + '.gz'), [IO.Compression.CompressionMode]::Compress)
+                try { $gz.Write($bayt, 0, $bayt.Length) } finally { $gz.Close() }
                 if ($o -and [int64]$bayt.Length -lt [int64]$o.boyut) {
                     $uyari += ("{0} küçüldü: {1:N0} → {2:N0} bayt" -f $goreli, [int64]$o.boyut, $bayt.Length)
                 }
@@ -139,9 +147,13 @@ function Yedek-Al {
     }
     if ($yeni.Count) { $yeni | Export-Csv $ozetDosya -NoTypeInformation -Encoding UTF8 }
     foreach ($u in $uyari) { ("{0:s};{1}" -f (Get-Date), $u) | Out-File (Join-Path $VERI 'kuculme.txt') -Append -Encoding utf8; Log ("UYARI " + $u) }
-    # 45 günden eski kopyaları sil
-    Get-ChildItem (Join-Path $VERI 'yedek') -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-45) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    # saklama: son 7 gün saatlik, 45 güne kadar günün son kopyası, daha eskisi silinir
+    $klas = @(Get-ChildItem (Join-Path $VERI 'yedek') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}-\d{2}$' })
+    $sinir7 = (Get-Date).AddDays(-7).ToString('yyyyMMdd'); $sinir45 = (Get-Date).AddDays(-45).ToString('yyyyMMdd')
+    $klas | Group-Object { $_.Name.Substring(0, 8) } | ForEach-Object {
+        if ($_.Name -lt $sinir45) { $_.Group | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+        elseif ($_.Name -lt $sinir7) { $_.Group | Sort-Object Name | Select-Object -SkipLast 1 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 # ---------- bilgisayar sağlığı ----------
@@ -255,7 +267,7 @@ function Bulut-Yedek($tarih) {
     $zip = Join-Path $gecici ("pancafe-yedek-$tarih.zip")
     $z = [IO.Compression.ZipFile]::Open($zip, 'Create'); $adet = 0
     try {
-        Get-ChildItem $k -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $ATLA -and $_.FullName -notmatch '\\UgurluKafe\\' } | ForEach-Object {
+        Veri-Dosyalari $k | ForEach-Object {
             try {
                 $fs = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete')
                 try { $e = $z.CreateEntry($_.FullName.Substring($k.Length).TrimStart('\'), 'Optimal'); $es = $e.Open(); try { $fs.CopyTo($es) } finally { $es.Close() } } finally { $fs.Close() }
@@ -402,6 +414,53 @@ function Aylik-Rapor($ay) {      # $ay = 'YYYY-MM'
 }
 
 # ---------- keşif ----------
+# Firebird: PanCafe veritabanının YALNIZ yapısı (tablo / sütun adları, satır sayıları), salt okunur işlemle. Müşteri verisi okunmaz.
+function FB-Isql {
+    foreach ($rk in 'HKLM:\SOFTWARE\WOW6432Node\Firebird Project\Firebird Server\Instances', 'HKLM:\SOFTWARE\Firebird Project\Firebird Server\Instances') {
+        $kok = (Get-ItemProperty $rk -ErrorAction SilentlyContinue).DefaultInstance
+        if ($kok -and (Test-Path (Join-Path $kok 'bin\isql.exe'))) { return (Join-Path $kok 'bin\isql.exe') }
+    }
+    foreach ($y in "${env:ProgramFiles(x86)}\Firebird\Firebird_2_5\bin\isql.exe", "$env:ProgramFiles\Firebird\Firebird_2_5\bin\isql.exe") { if (Test-Path $y) { return $y } }
+    $null
+}
+function FB-Sorgu($sql, $sure = 120) {
+    $isql = FB-Isql; if (-not $isql) { throw 'isql.exe bulunamadı' }
+    $db = Join-Path (PanCafe-Klasor) 'Data\USDB.DAT'
+    $a = Ayar; $kul = if ($a.fb_kullanici) { $a.fb_kullanici } else { 'SYSDBA' }; $sif = if ($a.fb_sifre) { $a.fb_sifre } else { 'masterkey' }
+    $g = Join-Path $VERI 'fb'; New-Item -ItemType Directory -Force $g | Out-Null
+    $gir = Join-Path $g 'sorgu.sql'; $cik = Join-Path $g 'cikti.txt'; Remove-Item $cik -ErrorAction SilentlyContinue
+    ("SET TRANSACTION READ ONLY ISOLATION LEVEL READ COMMITTED;`r`n" + $sql + "`r`nCOMMIT;`r`n") | Out-File $gir -Encoding ascii
+    $pi = New-Object Diagnostics.ProcessStartInfo $isql
+    $pi.Arguments = ('-q -u {0} -p {1} -i "{2}" -o "{3}" "localhost:{4}"' -f $kul, $sif, $gir, $cik, $db)
+    $pi.UseShellExecute = $false; $pi.CreateNoWindow = $true; $pi.RedirectStandardError = $true
+    $pr = [Diagnostics.Process]::Start($pi); $hata = $pr.StandardError.ReadToEnd()
+    if (-not $pr.WaitForExit($sure * 1000)) { $pr.Kill(); throw 'isql zaman aşımı' }
+    $o = if (Test-Path $cik) { Get-Content $cik -Raw -Encoding Default } else { '' }
+    if ($hata -and -not $o) { throw ('isql: ' + $hata.Trim()) }
+    $hata = ($hata -split "`r?`n" | Where-Object { $_ -and $_ -notmatch 'Rolling back work' }) -join ' '
+    return ($o + $(if ($hata) { "`r`n[isql uyarı] " + $hata.Trim() } else { '' }))
+}
+function FB-Kesif {
+    $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
+    K ("Firebird yapı keşfi · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME)
+    K ("isql: " + (FB-Isql)); K ("veritabanı: " + (Join-Path (PanCafe-Klasor) 'Data\USDB.DAT'))
+    K "`n== Kökteki küçük dosyalar (ayar dosyası olabilir; içerik yok) =="
+    Get-ChildItem (PanCafe-Klasor) -File | Where-Object { $_.Length -lt 2MB } | ForEach-Object { K ("  {0,10:N0}  {1}" -f $_.Length, $_.Name) }
+    try {
+        $tablolar = FB-Sorgu "SELECT TRIM(RDB`$RELATION_NAME) FROM RDB`$RELATIONS WHERE COALESCE(RDB`$SYSTEM_FLAG,0)=0 AND RDB`$VIEW_BLR IS NULL ORDER BY 1;"
+        $adlar = @($tablolar -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -cmatch '^[A-Z0-9_$]+$' -and $_ -cnotmatch '^(TRIM|=+)$' })
+        K ("`n== Tablolar (" + $adlar.Count + ") ve satır sayıları ==")
+        if ($adlar.Count) { K (FB-Sorgu (($adlar | ForEach-Object { "SELECT '$_' AS TABLO, COUNT(*) AS SATIR FROM `"$_`";" }) -join "`r`n") 600) }
+        K "`n== Sütunlar =="
+        K (FB-Sorgu "SELECT TRIM(f.RDB`$RELATION_NAME) AS TABLO, TRIM(f.RDB`$FIELD_NAME) AS SUTUN, t.RDB`$FIELD_TYPE AS TUR FROM RDB`$RELATION_FIELDS f JOIN RDB`$FIELDS t ON t.RDB`$FIELD_NAME=f.RDB`$FIELD_SOURCE JOIN RDB`$RELATIONS r ON r.RDB`$RELATION_NAME=f.RDB`$RELATION_NAME WHERE COALESCE(r.RDB`$SYSTEM_FLAG,0)=0 ORDER BY f.RDB`$RELATION_NAME, f.RDB`$FIELD_POSITION;")
+        K "`n== Tetikleyiciler ve sayaçlar =="
+        K (FB-Sorgu "SELECT TRIM(RDB`$TRIGGER_NAME), TRIM(RDB`$RELATION_NAME), RDB`$TRIGGER_TYPE FROM RDB`$TRIGGERS WHERE COALESCE(RDB`$SYSTEM_FLAG,0)=0; SELECT TRIM(RDB`$GENERATOR_NAME) FROM RDB`$GENERATORS WHERE COALESCE(RDB`$SYSTEM_FLAG,0)=0;")
+        $sonuc = 'bağlandı'
+    } catch { K ("`nBAĞLANAMADI: " + $_.Exception.Message); K "Varsayılan kullanıcı/şifre (SYSDBA) değiştirilmiş olabilir; ayar.json'a fb_kullanici / fb_sifre yazılırsa yeniden denenir."; $sonuc = 'bağlanamadı' }
+    $dosya = Join-Path $VERI ("fb-kesif-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt"); [IO.File]::WriteAllText($dosya, $c.ToString(), [Text.Encoding]::UTF8)
+    Eposta (Ayar).teknik_alici ((Ayar).kafe + ' · Firebird yapı keşfi (' + $sonuc + ')') "<p>Ekte PanCafe veritabanının yapısı var (tablo/sütun adları, satır sayıları; müşteri verisi yok).</p>" @($dosya)
+    return $sonuc
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -453,6 +512,7 @@ try {
             Ek-Kurulum
             try { Yedek-Al } catch { Log ("yedek: " + $_.Exception.Message) }
             $a = Ayar; $simdi = Get-Date
+            if ((Durum 'fbkesif') -eq '' -and (PanCafe-Klasor)) { try { $s = FB-Kesif; if ($s -eq 'bağlandı' -or (Durum 'fbkesif-deneme') -eq '2') { Durum 'fbkesif' ($simdi.ToString('s')) } else { Durum 'fbkesif-deneme' ([string](1 + [int]('0' + (Durum 'fbkesif-deneme')))) } } catch { Log ("fb keşif: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
