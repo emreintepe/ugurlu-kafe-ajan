@@ -636,6 +636,18 @@ try {
                     Durum 'pcdeneme' ($simdi.ToString('s'))
                 } catch { Log ("pancafe deneme: " + $_.Exception.Message) }
             }
+            if ((Durum 'gecmis-2026-11') -eq '' -and (PanCafe-Klasor)) {   # bir kez: Kasım 2026 PanCafe gün gün (aylık rapor denemesi için, yalnız teknik alıcıya)
+                try {
+                    $satir = @(); for ($g = [datetime]'2026-11-01'; $g -lt [datetime]'2026-12-01'; $g = $g.AddDays(1)) {
+                        $gs = $g.ToString('yyyy-MM-dd'); $p = PanCafe-Gun $gs; $sl = @(PanCafe-Silinenler $gs); $ia = @(PanCafe-StokIade $gs)
+                        $satir += [pscustomobject]@{ gun = $gs; toplam = $(if ($p) { $p.toplam } else { '' }); bilgisayar = $(if ($p) { $p.bilgisayar } else { '' }); siparis = $(if ($p) { $p.siparis } else { '' }); diger = $(if ($p) { $p.diger } else { '' }); pancafe_gider = $(if ($p) { $p.gider } else { '' }); silinen = ($sl -join ' / '); stok_iadesi = (($ia | ForEach-Object { $_.urun + ' x' + $_.adet + ' ' + $_.saat + ' ' + $_.kasiyer }) -join ' / ') }
+                    }
+                    $csv = Join-Path $VERI 'pancafe-2026-11.csv'; $satir | Export-Csv $csv -NoTypeInformation -Encoding UTF8
+                    $a1 = Ayar; $tek = if ($a1.teknik_alici) { $a1.teknik_alici } else { @($a1.alicilar)[0] }
+                    Eposta @($tek) ($a1.kafe + ' · Kasım 2026 PanCafe gün gün') "<p>Kasım 2026 PanCafe rakamları ekte (gün gün toplam, silinen kayıt, stok iadesi).</p>" @($csv)
+                    Durum 'gecmis-2026-11' ($simdi.ToString('s'))
+                } catch { Log ("kasım: " + $_.Exception.Message) }
+            }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
