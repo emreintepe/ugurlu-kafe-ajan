@@ -451,20 +451,39 @@ function Gunluk-Rapor($tarih) {
     $fis = ($(if (-not $o.z) { ' · Z GİRİLMEDİ' } else { '' }) + $(if ($o.iade.Count) { ' · ' + $o.iade.Count + ' STOK İADESİ' } else { '' }))
     Eposta $a.alicilar ($a.kafe + ' · ' + ([datetime]$tarih).ToString('dd.MM.yyyy') + ' günlük rapor' + $fis) (Gun-Html $o)
 }
-function Aylik-Rapor($ay) {      # $ay = 'YYYY-MM'
-    $a = Ayar; $bas = [datetime]::ParseExact($ay + '-01', 'yyyy-MM-dd', $null)
-    $sat = ''; $tz = 0; $tp = 0; $tk = 0; $girilmeyen = 0
-    for ($g = $bas; $g -lt $bas.AddMonths(1); $g = $g.AddDays(1)) {
-        $o = Gun-Ozeti $g.ToString('yyyy-MM-dd')
+function Aylik-Rapor($ay, [switch]$Html) {      # $ay = 'YYYY-MM'
+    $a = Ayar; $bas = [datetime]::ParseExact($ay + '-01', 'yyyy-MM-dd', $null); $tr = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+    $sat = ''; $tp = 0; $tk = 0; $tf = 0; $girilmeyen = 0; $topSil = 0; $topIade = 0; $acikGun = 0; $iadeUrun = @{}
+    for ($g = $bas; $g -lt $bas.AddMonths(1) -and $g -lt (Get-Date).Date; $g = $g.AddDays(1)) {
+        $gs = $g.ToString('yyyy-MM-dd'); $o = Gun-Ozeti $gs
         $pt = if ($o.pc) { [decimal]$o.pc.toplam } else { $null }
         if ($o.z) { $tk += [decimal]$o.z.kart } else { $girilmeyen++ }; if ($pt) { $tp += $pt }
-        $sat += "<tr><td>" + $g.ToString('dd.MM ddd', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + "</td><td align=right>" + (TL $pt) + "</td><td align=right>" + $(if ($o.z) { TL $o.z.kart } else { '—' }) + "</td><td align=right>" + $(if ($null -ne $pt -and $o.z) { TL ($pt - [decimal]$o.z.kart) } else { '—' }) + "</td><td>" + $(if ($o.silinen.Count) { [string]$o.silinen.Count + ' silinen' } else { '' }) + "</td></tr>"
+        $k = Kasa-Gun $gs; $fark = $null
+        if ($k.son -and $o.z -and $null -ne $pt) { $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ($pt - [decimal]$o.z.kart); $tf += $fark; if ($fark -lt -1) { $acikGun++ } }
+        $topSil += $o.silinen.Count; $topIade += $o.iade.Count
+        foreach ($s in $o.iade) { $iadeUrun[$s.urun] = 1 + [int]$iadeUrun[$s.urun] }
+        $not = @(); if (-not $o.z) { $not += 'Z yok' }; if (-not $k.son) { $not += 'sayım yok' }
+        if ($o.silinen.Count) { $not += ([string]$o.silinen.Count + ' silinen') }; if ($o.iade.Count) { $not += ([string]$o.iade.Count + ' stok iadesi') }
+        $hafta = if ($g.DayOfWeek -in 'Saturday', 'Sunday') { " style='background:#fafafa'" } else { '' }
+        $fr = if ($null -eq $fark) { '—' } elseif ([math]::Abs($fark) -le 1) { "<span style='color:#2e9e5b'>0</span>" } else { "<span style='color:" + $(if ($fark -lt 0) { '#c0392b' } else { '#e8830f' }) + "'>" + (TL $fark) + "</span>" }
+        $sat += "<tr$hafta><td>" + $g.ToString('dd.MM ddd', $tr) + "</td><td align=right>" + (TL $pt) + "</td><td align=right>" + $(if ($o.z) { TL $o.z.kart } else { '—' }) + "</td><td align=right>" + $(if ($null -ne $pt -and $o.z) { TL ($pt - [decimal]$o.z.kart) } else { '—' }) + "</td><td align=right>$fr</td><td style='color:#c0392b;font-size:12px'>" + ($not -join ' · ') + "</td></tr>"
     }
-    $h = "<div style='$STIL'><h3 style='color:#1e73be'>" + $a.kafe + " · " + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + " aylık rapor</h3>" +
-         "<table cellpadding=4 style='border-collapse:collapse'><tr style='background:#f2f4f7'><th align=left>Gün</th><th>PanCafe</th><th>Z kredi kartı</th><th>Nakit olmalı</th><th></th></tr>$sat" +
-         "<tr style='font-weight:bold;border-top:2px solid #1e73be'><td>Toplam</td><td align=right>" + (TL $tp) + "</td><td align=right>" + (TL $tk) + "</td><td align=right>" + $(if ($tp) { TL ($tp - $tk) } else { '—' }) + "</td><td></td></tr></table>" +
-         "<p>Z girilmeyen gün: $girilmeyen · Kasa sayımı girilmeyen gün: " + (Sayimsiz-Gun $bas) + "</p>" + (Ay-Masraf $ay) + "<p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + "</p></div>"
-    Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', [Globalization.CultureInfo]::GetCultureInfo('tr-TR')) + ' aylık rapor') $h
+    $ozet = "<table cellpadding=3 style='margin:6px 0 12px'>" +
+        "<tr><td>PanCafe toplam</td><td align=right><b>" + (TL $tp) + "</b></td></tr>" +
+        "<tr><td>Z kredi kartı</td><td align=right>" + (TL $tk) + "</td></tr>" +
+        "<tr><td>Nakit olmalı</td><td align=right>" + (TL ($tp - $tk)) + "</td></tr>" +
+        "<tr><td>Kasa farkı toplamı</td><td align=right style='color:" + $(if ($tf -lt -1) { '#c0392b' } elseif ($tf -gt 1) { '#e8830f' } else { '#2e9e5b' }) + "'><b>" + (TL $tf) + "</b>" + $(if ($acikGun) { " ($acikGun gün açık)" } else { '' }) + "</td></tr>" +
+        "<tr><td>Z girilmeyen gün</td><td align=right>$girilmeyen</td></tr>" +
+        "<tr><td>Kasa sayımı girilmeyen gün</td><td align=right>" + (Sayimsiz-Gun $bas) + "</td></tr>" +
+        "<tr><td>Silinen PanCafe kaydı</td><td align=right>$topSil</td></tr>" +
+        "<tr><td>Stok iadesi</td><td align=right>$topIade" + $(if ($iadeUrun.Count) { ' (' + ((($iadeUrun.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5) | ForEach-Object { [Net.WebUtility]::HtmlEncode($_.Key) + ' ' + $_.Value }) -join ', ') + ')' } else { '' }) + "</td></tr></table>"
+    $h = "<div style='$STIL'><div style='background:#1e73be;color:#fff;padding:8px 12px;font-size:16px;font-weight:bold'>" + $a.kafe + " · " + $bas.ToString('MMMM yyyy', $tr) + " aylık rapor</div><div style='margin:8px 12px'>" + $ozet +
+         "<table cellpadding=4 style='border-collapse:collapse;font-size:13px'><tr style='background:#f2f4f7'><th align=left>Gün</th><th>PanCafe</th><th>Z kredi kartı</th><th>Nakit olmalı</th><th>Kasa farkı</th><th align=left>Not</th></tr>$sat" +
+         "<tr style='font-weight:bold;border-top:2px solid #1e73be'><td>Toplam</td><td align=right>" + (TL $tp) + "</td><td align=right>" + (TL $tk) + "</td><td align=right>" + $(if ($tp) { TL ($tp - $tk) } else { '—' }) + "</td><td align=right>" + (TL $tf) + "</td><td></td></tr></table>" +
+         "<p style='color:#555;font-size:12px'>Kasa farkı = gün sonu sayımı + kasadan çıkan − (PanCafe − Z kredi kartı). Eksi = kasa açığı, artı = fazla.</p>" +
+         (Ay-Masraf $ay) + "<p style='color:#999;font-size:11px'>Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</p></div></div>"
+    if ($Html) { return $h }
+    Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', $tr) + ' aylık rapor') $h
 }
 
 # ---------- keşif ----------
