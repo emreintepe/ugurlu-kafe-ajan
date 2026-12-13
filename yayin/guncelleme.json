@@ -1,7 +1,7 @@
 {
-    "surum":  33,
-    "tarih":  "2026-12-13T20:48:51",
-    "tetik":  "20261213204851",
+    "surum":  34,
+    "tarih":  "2026-12-13T21:51:30",
+    "tetik":  "20261213215130",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
@@ -17,7 +17,7 @@
                      },
                      {
                          "ad":  "kasa.ps1",
-                         "sha256":  "BDD9A88EFFBE52B0FBE89C29B65F1799D301CE403855CC822C295143A2E5738D"
+                         "sha256":  "836586253DF4D7DA14A1D250BA85AAE51E0BF0C77952F875ACA82BC8E216C6FF"
                      },
                      {
                          "ad":  "raporiste.ps1",

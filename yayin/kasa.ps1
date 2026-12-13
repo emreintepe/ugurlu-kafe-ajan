@@ -110,9 +110,9 @@ switch ($Mod) {
     [void]$f.ShowDialog()
 }'hatirlat' {
     # yalnız hatırlatma saatinden sabah 06:00'ya kadar; o iş günü için Z yoksa
-    # kafe gece yarısından sonra kapanır: varsayılan 00:05. Eski paketlerdeki 23:30 / 00:30 ayarı 00:05 sayılır.
-    $a = Ayar; $saat = if ($a -and $a.z_hatirlatma) { [string]$a.z_hatirlatma } else { '00:05' }
-    if ($saat -in '23:30', '00:30') { $saat = '00:05' }
+    # kafe gece yarısından sonra kapanır: varsayılan 00:00. Eski paketlerdeki 23:30 / 00:30 / 00:05 ayarı 00:00 sayılır.
+    $a = Ayar; $saat = if ($a -and $a.z_hatirlatma) { [string]$a.z_hatirlatma } else { '00:00' }
+    if ($saat -in '23:30', '00:30', '00:05') { $saat = '00:00' }
     $esik = [TimeSpan]::ParseExact($saat, 'hh\:mm', $null); $s = (Get-Date).TimeOfDay
     $icinde = if ($esik.Hours -lt 6) { $s -ge $esik -and $s.Hours -lt 6 } else { $s -ge $esik -or $s.Hours -lt 6 }
     if (-not $icinde) { return }
