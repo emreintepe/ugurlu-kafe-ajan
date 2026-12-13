@@ -344,7 +344,8 @@ function Gun-Html($o) {
     } else { $h += Satir 'PanCafe toplam' 'henüz okunmuyor' '#999' }
     if ($z) {
         $h += Satir 'Z kredi kartı' (TL $z.kart) '#222' $true
-        if ($z.z_no) { $h += Satir '&nbsp;&nbsp;Z no' $z.z_no }
+        $zk = if ($z.PSObject.Properties['kasiyer']) { $z.kasiyer } else { '' }
+        if ($z.z_no -or $zk) { $h += Satir '&nbsp;&nbsp;Z no · giren' ($z.z_no + ' · ' + [Net.WebUtility]::HtmlEncode($zk)) }
     } else { $h += Satir 'Z (kredi kartı)' 'GİRİLMEDİ' '#c0392b' $true }
     if ($pc -and $z) {
         $h += "<tr><td colspan=2><hr style='border:0;border-top:1px solid #ddd'></td></tr>"

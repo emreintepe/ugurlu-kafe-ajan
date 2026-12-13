@@ -47,7 +47,7 @@ function Dugme($f, $metin, $y) {
     $b.BackColor = $MAVI; $b.ForeColor = 'White'; $b.FlatStyle = 'Flat'; $f.Controls.Add($b); $b
 }
 function Uyar($m) { [Windows.Forms.MessageBox]::Show($m, 'Eksik', 'OK', 'Warning') | Out-Null }
-function Kisiler { @(Oku 'sayim.csv') + @(Oku 'masraf.csv') | ForEach-Object { $_.kasiyer } | Where-Object { $_ } | Sort-Object -Unique }
+function Kisiler { @(Oku 'sayim.csv') + @(Oku 'masraf.csv') + @(Oku 'z.csv') | ForEach-Object { $_.kasiyer } | Where-Object { $_ } | Sort-Object -Unique }
 
 function Son-Kisi { $l = @(@(Oku 'sayim.csv') + @(Oku 'masraf.csv') | Where-Object { $_.kasiyer } | Sort-Object zaman); if ($l.Count) { $l[-1].kasiyer } else { '' } }
 function Enter-Sirasi($f, $kutular, $dugme) {   # Enter: sonraki kutu, sonuncuda kaydet
@@ -61,7 +61,7 @@ switch ($Mod) {
 'sayim' {
     $f = Form 'Kasa Sayımı' 250
     Etiket $f 'Kasadaki nakit' 60; $nakit = Kutu $f 56; $nakit.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
-    Etiket $f 'Sayan' 110; $kim = Secim $f 106 (Kisiler); $kim.Text = (Son-Kisi)
+    Etiket $f 'Sayan' 110; $kim = Secim $f 106 (Kisiler)
     $bilgi = New-Object Windows.Forms.Label; $bilgi.Location = New-Object Drawing.Point(16, 144); $bilgi.Size = New-Object Drawing.Size(350, 40); $bilgi.ForeColor = 'Gray'
     $bilgi.Text = 'Çekmecedeki bütün parayı sayın. Gece Z''den sonra ve vardiya devrinde.'; $f.Controls.Add($bilgi)
     $b = Dugme $f 'Kaydet' 192
@@ -92,7 +92,7 @@ switch ($Mod) {
     }
     Etiket $f 'Tutar' 262; $tutar = Kutu $f 258; $tutar.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
     Etiket $f 'Not (isteğe bağlı)' 306; $acik = Kutu $f 302 $false
-    Etiket $f 'Kasiyer' 344; $kim = Secim $f 340 (Kisiler); $kim.Text = (Son-Kisi)
+    Etiket $f 'Kasiyer' 344; $kim = Secim $f 340 (Kisiler)
     $b = Dugme $f 'Kaydet' 374; $b.Height = 36
     Enter-Sirasi $f @($tutar, $acik, $kim) $b
     $b.Add_Click({

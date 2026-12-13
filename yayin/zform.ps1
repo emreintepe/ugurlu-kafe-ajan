@@ -17,7 +17,7 @@ function TL($d) { if ($null -eq $d) { '—' } else { $d.ToString('N2', $tr) + ' 
 
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Z Raporu Gir'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
-$f.ClientSize = New-Object Drawing.Size(380, 250); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = 'White'; $f.TopMost = $true
+$f.ClientSize = New-Object Drawing.Size(380, 288); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = 'White'; $f.TopMost = $true
 
 $ust = New-Object Windows.Forms.Label; $ust.Text = '  Yazar kasa Z raporu'; $ust.Dock = 'Top'; $ust.Height = 40
 $ust.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $ust.ForeColor = 'White'; $ust.TextAlign = 'MiddleLeft'
@@ -35,19 +35,25 @@ $tarih = New-Object Windows.Forms.DateTimePicker; $tarih.Format = 'Short'; $tari
 if ((Get-Date).Hour -lt 6) { $tarih.Value = (Get-Date).AddDays(-1) }; $f.Controls.Add($tarih); $y += 38
 
 $kart = Alan 'KREDİ KARTI (yoksa 0)' 'Z fişindeki kredi kartı (K.KARTI) tutarı'; $y += 38
-$zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
+$zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
+$lk = New-Object Windows.Forms.Label; $lk.Text = 'KASİYER'; $lk.Location = New-Object Drawing.Point(16, ($y + 3)); $lk.AutoSize = $true; $f.Controls.Add($lk)
+$kim = New-Object Windows.Forms.ComboBox; $kim.Location = New-Object Drawing.Point(200, $y); $kim.Width = 160; $kim.DropDownStyle = 'DropDown'
+$kisiler = @(foreach ($ad in 'z.csv', 'sayim.csv', 'masraf.csv') { $p = Join-Path $VERI $ad; if (Test-Path $p) { Import-Csv $p -Encoding UTF8 | ForEach-Object { if ($_.PSObject.Properties['kasiyer']) { $_.kasiyer } } } }) | Where-Object { $_ } | Sort-Object -Unique
+if (@($kisiler).Count) { [void]$kim.Items.AddRange([object[]]@($kisiler)) }
+$f.Controls.Add($kim); $y += 38
 $y += 10
 
 $kaydet = New-Object Windows.Forms.Button; $kaydet.Text = 'Kaydet'; $kaydet.Location = New-Object Drawing.Point(200, $y); $kaydet.Size = New-Object Drawing.Size(160, 40)
 $kaydet.BackColor = [Drawing.Color]::FromArgb(30, 115, 190); $kaydet.ForeColor = 'White'; $kaydet.FlatStyle = 'Flat'; $f.Controls.Add($kaydet)
 # Enter: sonraki kutu; son kutuda kaydet
-$sira = @($kart, $zno)
+$sira = @($kart, $zno, $kim)
 for ($i = 0; $i -lt $sira.Count; $i++) { $sira[$i].Tag = $i; $sira[$i].Add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; if ($s.Tag -eq $sira.Count - 1) { $kaydet.PerformClick() } else { $sira[$s.Tag + 1].Focus() } } }) }
 $f.Add_Shown({ $kart.Focus() })
 
 $kaydet.Add_Click({
     $k = Sayi $kart.Text
     if ($null -eq $k) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI tutarını yazın. Kart yoksa 0 yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kart.Focus(); return }
+    if (-not $kim.Text.Trim()) { [Windows.Forms.MessageBox]::Show('KASİYER adını seçin ya da yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kim.Focus(); return }
     $gun = $tarih.Value.ToString('yyyy-MM-dd')
     $onceki = if (Test-Path $CSV) { @(Import-Csv $CSV -Encoding UTF8 | Where-Object { $_.tarih -eq $gun }) } else { @() }
     if ($onceki.Count) {
@@ -57,10 +63,16 @@ $kaydet.Add_Click({
     $kayit = [pscustomobject]@{
         kayit_zamani = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); tarih = $gun; z_no = $zno.Text.Trim()
         internet = ''; gida = ''; toplam = ''; kart = $k.ToString([Globalization.CultureInfo]::InvariantCulture)
-        nakit = ''; fis_adedi = ''; kullanici = $env:USERNAME; pc = $env:COMPUTERNAME
+        nakit = ''; fis_adedi = ''; kasiyer = $kim.Text.Trim(); kullanici = $env:USERNAME; pc = $env:COMPUTERNAME
     }
     try {
-        New-Item -ItemType Directory -Force $VERI | Out-Null
+        New-Item -ItemType Directory -Force $VERI | Out-Null
+        if (Test-Path $CSV) {
+            $eskiler = @(Import-Csv $CSV -Encoding UTF8)
+            if ($eskiler.Count -and -not $eskiler[0].PSObject.Properties['kasiyer']) {
+                $eskiler | Select-Object kayit_zamani, tarih, z_no, internet, gida, toplam, kart, nakit, fis_adedi, @{n = 'kasiyer'; e = { '' } }, kullanici, pc | Export-Csv $CSV -NoTypeInformation -Encoding UTF8
+            }
+        }
         $kayit | Export-Csv $CSV -Append -NoTypeInformation -Encoding UTF8
         [Windows.Forms.MessageBox]::Show(('Kaydedildi.' + "`n`nKredi kartı: " + (TL $k)), 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
     } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
