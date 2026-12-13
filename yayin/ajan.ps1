@@ -340,13 +340,12 @@ function Gun-Html($o) {
     if ($pc) {
         $h += Satir 'PanCafe toplam' (TL $pc.toplam) '#222' $true
         $h += Satir '&nbsp;&nbsp;bilgisayar / sipariş' ((TL $pc.bilgisayar) + ' / ' + (TL $pc.siparis))
-        $h += Satir '&nbsp;&nbsp;PanCafe nakit / kart' ((TL $pc.nakit) + ' / ' + (TL $pc.kart))
         if ($null -ne $pc.iskonto) { $h += Satir '&nbsp;&nbsp;indirim' (TL $pc.iskonto) }
     } else { $h += Satir 'PanCafe toplam' 'henüz okunmuyor' '#999' }
     if ($z) {
         $h += Satir 'Yazar kasa (Z)' (TL $z.toplam) '#222' $true
         if ($z.internet -and $z.gida) { $h += Satir '&nbsp;&nbsp;internet / gıda' ((TL $z.internet) + ' / ' + (TL $z.gida)) }
-        $h += Satir '&nbsp;&nbsp;kart / nakit' ((TL $z.kart) + ' / ' + (TL $z.nakit))
+        $h += Satir '&nbsp;&nbsp;kredi kartı / nakit' ((TL $z.kart) + ' / ' + (TL $z.nakit))
         $h += Satir '&nbsp;&nbsp;Z no · fiş' ($z.z_no + ' · ' + $z.fis_adedi)
     } else { $h += Satir 'Yazar kasa (Z)' 'GİRİLMEDİ' '#c0392b' $true }
     if ($pc -and $z) {
@@ -354,7 +353,7 @@ function Gun-Html($o) {
         $h += "<tr><td colspan=2><hr style='border:0;border-top:1px solid #ddd'></td></tr>"
         $h += Satir 'Fişsiz kalan' (TL $fissiz) ($(if ($fissiz -gt 1) { '#c0392b' } else { '#2e9e5b' })) $true
         $k0 = Kasa-Gun $o.tarih
-        $h += Satir $(if ($k0.msTop) { 'Kasada nakit olmalı (çıkışlar düşüldü)' } else { 'Kasada nakit olmalı' }) (TL ([decimal]$pc.toplam - [decimal]$z.kart - $k0.msTop + $k0.devir)) '#1e73be' $true
+        $h += Satir $(if ($k0.msTop) { 'Kasada nakit olmalı (PanCafe − Z kredi kartı − çıkışlar)' } else { 'Kasada nakit olmalı (PanCafe − Z kredi kartı)' }) (TL ([decimal]$pc.toplam - [decimal]$z.kart - $k0.msTop + $k0.devir)) '#1e73be' $true
     }
     $h += '</table>'
     $uyari = @()
@@ -381,7 +380,6 @@ function Gun-Html($o) {
     elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
     if ($z -and $z.internet -and $z.gida -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
     if ($z -and [math]::Abs([decimal]$z.kart + [decimal]$z.nakit - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: kart + nakit, toplamı tutmuyor.' }
-    if ($pc -and $z -and [decimal]$pc.kart -eq 0 -and [decimal]$z.kart -gt 0) { $uyari += 'PanCafe kart tahsilatını nakit yazıyor.' }
     foreach ($s in $o.silinen) { $uyari += ('Silinen / değiştirilen kayıt: ' + $s) }
     $kucul = Join-Path $VERI 'kuculme.txt'
     if (Test-Path $kucul) { Get-Content $kucul -Encoding UTF8 | Where-Object { $_ -like ($o.tarih + '*') } | ForEach-Object { $uyari += ('PanCafe veri dosyası küçüldü (silme olabilir): ' + ($_ -split ';', 2)[1]) } }

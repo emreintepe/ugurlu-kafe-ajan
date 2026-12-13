@@ -35,7 +35,7 @@ $tarih = New-Object Windows.Forms.DateTimePicker; $tarih.Format = 'Short'; $tari
 if ((Get-Date).Hour -lt 6) { $tarih.Value = (Get-Date).AddDays(-1) }; $f.Controls.Add($tarih); $y += 38
 
 $net = Alan 'NET SATIŞ' 'Z fişindeki NET SATIŞ (toplam) tutarı'; $y += 38
-$kart = Alan 'K.KARTI (yoksa boş)' 'K.KARTI satırının altındaki tutar'; $y += 38
+$kart = Alan 'KREDİ KARTI (yoksa 0)' 'Z fişindeki kredi kartı (K.KARTI) tutarı'; $y += 38
 $zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
 $fis = Alan 'FİŞ ADETİ (varsa)' ''; $y += 38
 
@@ -44,7 +44,7 @@ $ozet.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold);
 function Hesapla {
     $top = Sayi $net.Text; $k = Sayi $kart.Text
     if ($null -ne $top) {
-        $nak = if ($null -ne $k) { $top - $k } else { $top }
+        $nak = if ($null -ne $k) { $top - $k } else { $null }
         $ozet.Text = "Nakit: " + (TL $nak)
         $ozet.ForeColor = [Drawing.Color]::FromArgb(30, 115, 190)
     } else { $ozet.Text = '' }
@@ -59,12 +59,11 @@ for ($i = 0; $i -lt $sira.Count; $i++) { $sira[$i].Tag = $i; $sira[$i].Add_KeyDo
 $f.Add_Shown({ $net.Focus() })
 
 $kaydet.Add_Click({
-    $top = Sayi $net.Text; $k = Sayi $kart.Text; if ($null -eq $k -and -not $kart.Text.Trim()) { $k = [decimal]0 }; $n = ($fis.Text -replace '\D', '')
-    if ($null -eq $top -or $null -eq $k) {
-        [Windows.Forms.MessageBox]::Show('NET SATIŞ tutarını yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; return
-    }
+    $top = Sayi $net.Text; $k = Sayi $kart.Text; $n = ($fis.Text -replace '\D', '')
+    if ($null -eq $top) { [Windows.Forms.MessageBox]::Show('NET SATIŞ tutarını yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $net.Focus(); return }
+    if ($null -eq $k) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI tutarını yazın. Kart yoksa 0 yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kart.Focus(); return }
     $gun = $tarih.Value.ToString('yyyy-MM-dd')
-    if ($k -gt $top) { [Windows.Forms.MessageBox]::Show('K.KARTI, toplamdan büyük olamaz. Rakamları kontrol edin.', 'Hata', 'OK', 'Warning') | Out-Null; return }
+    if ($k -gt $top) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI, NET SATIŞ''tan büyük olamaz. Rakamları kontrol edin.', 'Hata', 'OK', 'Warning') | Out-Null; return }
     $onceki = if (Test-Path $CSV) { @(Import-Csv $CSV -Encoding UTF8 | Where-Object { $_.tarih -eq $gun }) } else { @() }
     $soru = "Tarih: " + $tarih.Value.ToString('dd.MM.yyyy') + "`nNET SATIŞ: " + (TL $top) + "`nKart: " + (TL $k) + "`nNakit: " + (TL ($top - $k))
     if ($onceki.Count) { $soru = "Bu gün için Z daha önce girilmiş. Yeni giriş DÜZELTME olarak kaydedilecek ve rapora yazılacak.`n`n" + $soru }
