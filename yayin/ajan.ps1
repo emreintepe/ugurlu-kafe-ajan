@@ -202,6 +202,30 @@ function Nabiz {
     $pc = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
     ("{0:yyyy-MM-dd HH:mm};{1};{2}" -f (Get-Date), [int]$pc, [int](Internet-Var)) | Out-File (Join-Path $VERI 'saglik.csv') -Append -Encoding ascii
 }
+function Istekleri-Isle {   # "Rapor İste" ekranı ve Z formu veri\istek\ altına dosya bırakır; nabız (5 dk) bunları gönderir
+    $d = Join-Path $VERI 'istek'; if (-not (Test-Path $d)) { return }
+    $dosyalar = @(Get-ChildItem $d -Filter *.txt | Sort-Object Name); if (-not $dosyalar.Count) { return }
+    $script:Kilit = New-Object Threading.Mutex($false, 'Global\UgurluKafeSaatlik'); $al = $false
+    try { $al = $script:Kilit.WaitOne(0) } catch [Threading.AbandonedMutexException] { $al = $true }
+    if (-not $al) { $script:Kilit = $null; return }   # saatlik çalışıyor: sonraki nabızda
+    try {
+        $yapilan = @{}
+        foreach ($x in $dosyalar) {
+            $p = @(((Get-Content $x.FullName -Raw -Encoding UTF8) -replace '^\uFEFF', '').Trim() -split '\|')
+            Remove-Item $x.FullName -Force   # önce sil: hata verse de her 5 dakikada tekrar gönderilmesin
+            $anahtar = $p[0] + '|' + $p[1]; if ($yapilan[$anahtar]) { continue }; $yapilan[$anahtar] = 1
+            try {
+                if ($p[0] -eq 'gun' -and $p[1] -match '^\d{4}-\d\d-\d\d$') {
+                    $z = ($p.Count -gt 2 -and $p[2] -eq 'z')
+                    if ($z) { try { Bulut-Yedek $p[1] } catch { Log ("bulut yedeği: " + $_.Exception.Message) } }
+                    Gunluk-Rapor $p[1]
+                    if ($z -and $p[1] -gt [string](Durum 'gunluk')) { Durum 'gunluk' $p[1] }   # 09:00 raporu aynı günü tekrar göndermesin
+                    Log ("istek: günlük rapor " + $p[1] + $(if ($z) { ' (Z girildi)' } else { '' }))
+                } elseif ($p[0] -eq 'ay' -and $p[1] -match '^\d{4}-\d\d$') { Aylik-Rapor $p[1]; Log ("istek: aylık rapor " + $p[1]) }
+            } catch { Log ("istek " + $x.Name + ": " + $_.Exception.Message) }
+        }
+    } finally { VSS-Birak; try { $script:Kilit.ReleaseMutex() } catch { }; $script:Kilit = $null }
+}
 function Nabiz-Gorevi {     # yoksa kur (Deep Freeze çözülmüşken kurulur; güncellemeyle gelen kurulumlarda da kendini ekler)
     # schtasks /Query görev yokken stderr'e yazar; ErrorActionPreference=Stop ile bu hata sayılıyordu → Get-ScheduledTask
     if (-not (Get-ScheduledTask -TaskPath '\UgurluKafe\' -TaskName 'Nabiz' -ErrorAction SilentlyContinue)) {
@@ -240,7 +264,7 @@ CreateObject("WScript.Shell").Run c, 0, False
     }
     foreach ($is in @(
         { Nabiz-Gorevi }, { Hatirlat-Gorevi },
-        { Kisayol 'Z Raporu Gir' 'zform.ps1' '' 76 }, { Kisayol 'Kasa Sayımı' 'kasa.ps1' 'sayim' 15 }, { Kisayol 'Kasadan Para Çıkışı' 'kasa.ps1' 'masraf' 81 })) {
+        { Kisayol 'Z Raporu Gir' 'zform.ps1' '' 76 }, { Kisayol 'Kasa Sayımı' 'kasa.ps1' 'sayim' 15 }, { Kisayol 'Kasadan Para Çıkışı' 'kasa.ps1' 'masraf' 81 }, { Kisayol 'Rapor İste' 'raporiste.ps1' '' 114 })) {
         try { & $is } catch { Log ("ek kurulum: " + $_.Exception.Message) }
     }
 }
@@ -655,7 +679,7 @@ try {
         'kesif'  { Kesif }
         'rapor'  { Gunluk-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }) }
         'ay'     { Aylik-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddMonths(-1).ToString('yyyy-MM') }) }
-        'nabiz'  { Nabiz; try { Hizli-Bak } catch { } }
+        'nabiz'  { Nabiz; try { Istekleri-Isle } catch { Log ("istekler: " + $_.Exception.Message) }; try { Hizli-Bak } catch { } }
         'yedek'  { Bulut-Yedek $(if ($Arg) { $Arg } else { (Get-Date).ToString('yyyy-MM-dd') }) }
         'saatlik' {
             $script:Kilit = New-Object Threading.Mutex($false, 'Global\UgurluKafeSaatlik')
