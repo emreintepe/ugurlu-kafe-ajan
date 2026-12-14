@@ -724,6 +724,15 @@ function Uzaktan-Duzelt-Yevmiye {   # bir kez (Emre 2026-12-14): personel 1.500 
     $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
     "gun|2026-12-13|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-yevmiye.txt')) -Encoding utf8
 }
+function Uzaktan-Yevmiye-Sonra {   # bir kez (Emre 2026-12-14): ali alpay cevabı "sayımdan SONRA aldım" → 1.500 13.12'den çıkar, 14.12 çıkışı olur
+    $p = Join-Path $VERI 'masraf.csv'; if (-not (Test-Path $p)) { return }
+    $l = @(Import-Csv $p -Encoding UTF8); $n = 0
+    foreach ($m in $l) { if ($m.gun -eq '2026-12-13' -and [decimal]$m.tutar -eq 1500) { $m.gun = '2026-12-14'; $m.aciklama = '13.12 gün sonu sayımından sonra alındı (ali alpay cevabı)'; $n++ } }
+    if ($n) { $l | Export-Csv $p -NoTypeInformation -Encoding UTF8 }
+    Log ("yevmiye sonra: $n kayıt 14.12'ye alındı")
+    $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
+    "gun|2026-12-13|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-yevmiye2.txt')) -Encoding utf8
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -819,6 +828,7 @@ try {
             if ((Durum 'duzelt-20261213') -eq '') { try { Durum 'duzelt-20261213' ($simdi.ToString('s')); Uzaktan-Duzelt-20261213 } catch { Log ("uzaktan düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-20261213') -ne '' -and (Durum 'duzelt-yevmiye') -eq '') { try { Durum 'duzelt-yevmiye' ($simdi.ToString('s')); Uzaktan-Duzelt-Yevmiye } catch { Log ("yevmiye düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'soru-yevmiye') -eq '') { try { Durum 'soru-yevmiye' ($simdi.ToString('s')); [IO.File]::WriteAllText((Join-Path $VERI 'soru.txt'), "yevmiye-1312`nali alpay`n13.12 gecesi (pazar gecesi) saat 00:09'da kasadan 1.500 TL yevmiye aldın.`nBu parayı hangi paradan aldın?`nGün sonu sayımından ÖNCE aldım (sayılan 11.050 TL'nin içinde değildi)`nGün sonu sayımından SONRA aldım (sayılan 11.050 TL'nin içindeydi)", (New-Object Text.UTF8Encoding $true)) } catch { Log ("soru: " + $_.Exception.Message) } }
+            if ((Durum 'duzelt-yevmiye') -ne '' -and (Durum 'yevmiye-sonra') -eq '') { try { Durum 'yevmiye-sonra' ($simdi.ToString('s')); Uzaktan-Yevmiye-Sonra } catch { Log ("yevmiye sonra: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
