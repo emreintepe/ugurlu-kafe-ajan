@@ -110,6 +110,31 @@ switch ($Mod) {
     })
     [void]$f.ShowDialog()
 }'hatirlat' {
+    # önce: ajanın bıraktığı soru (veri\soru.txt: kimlik, kime, soru satırları…, son iki satır seçenek) — cevaplanana kadar her 15 dk sorulur
+    $sp = Join-Path $VERI 'soru.txt'
+    if (Test-Path $sp) {
+        $sl = @(Get-Content $sp -Encoding UTF8 | Where-Object { $_.Trim() })
+        $sm = New-Object Threading.Mutex($false, 'Global\UgurluKafeSoru')
+        if ($sl.Count -ge 5 -and $sm.WaitOne(0)) {
+            try {
+                $f = Form ('Soru: ' + $sl[1]) 330
+                $l = New-Object Windows.Forms.Label; $l.Location = New-Object Drawing.Point(16, 52); $l.Size = New-Object Drawing.Size(350, 110)
+                $l.Text = ($sl[1] + ' için:`n' + ($sl[2..($sl.Count - 3)] -join "`n")).Replace('`n', "`n"); $f.Controls.Add($l)
+                $sec = $null
+                $b1 = New-Object Windows.Forms.Button; $b1.Text = $sl[-2]; $b1.Location = New-Object Drawing.Point(16, 166); $b1.Size = New-Object Drawing.Size(344, 48); $f.Controls.Add($b1)
+                $b2 = New-Object Windows.Forms.Button; $b2.Text = $sl[-1]; $b2.Location = New-Object Drawing.Point(16, 220); $b2.Size = New-Object Drawing.Size(344, 48); $f.Controls.Add($b2)
+                $b3 = New-Object Windows.Forms.Button; $b3.Text = 'Ben ' + $sl[1] + ' değilim / sonra'; $b3.Location = New-Object Drawing.Point(16, 278); $b3.Size = New-Object Drawing.Size(344, 40); $b3.FlatStyle = 'Flat'; $f.Controls.Add($b3)
+                $b1.Add_Click({ $script:sec = $sl[-2]; $f.Close() }); $b2.Add_Click({ $script:sec = $sl[-1]; $f.Close() }); $b3.Add_Click({ $f.Close() })
+                $script:sec = $null; [void]$f.ShowDialog()
+                if ($script:sec) {
+                    $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
+                    ('cevap|' + $sl[0] + '|' + $script:sec + '|' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + '|' + $env:USERNAME) | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-cevap.txt')) -Encoding utf8
+                    Remove-Item $sp -Force
+                    [Windows.Forms.MessageBox]::Show('Teşekkürler, cevabınız iletildi.', 'Tamam', 'OK', 'Information') | Out-Null
+                }
+            } finally { $sm.ReleaseMutex() }
+        }
+    }
     # yalnız hatırlatma saatinden sabah 06:00'ya kadar; o iş günü için Z yoksa
     # kafe gece yarısından sonra kapanır: varsayılan 00:00. Eski paketlerdeki 23:30 / 00:30 / 00:05 ayarı 00:00 sayılır.
     $a = Ayar; $saat = if ($a -and $a.z_hatirlatma) { [string]$a.z_hatirlatma } else { '00:00' }

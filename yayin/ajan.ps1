@@ -229,6 +229,9 @@ function Istekleri-Isle {   # "Rapor İste" ekranı ve Z formu veri\istek\ altı
                     Gunluk-Rapor $p[1]
                     if ($z -and $p[1] -gt [string](Durum 'gunluk')) { Durum 'gunluk' $p[1] }   # 09:00 raporu aynı günü tekrar göndermesin
                     Log ("istek: günlük rapor " + $p[1] + $(if ($z) { ' (Z ve sayım girildi)' } else { '' }))
+                } elseif ($p[0] -eq 'cevap') {    # kasadaki soru penceresinin cevabı: teknik alıcıya
+                    $a1 = Ayar; $tek = if ($a1.teknik_alici) { $a1.teknik_alici } else { @($a1.alicilar)[0] }
+                    Eposta @($tek) ($a1.kafe + ' · soruya cevap: ' + $p[1]) ('<p>' + [Net.WebUtility]::HtmlEncode(($p[2..($p.Count - 1)] -join ' | ')) + '</p>'); Log ('cevap: ' + ($p -join ' | '))
                 } elseif ($p[0] -eq 'ay' -and $p[1] -match '^\d{4}-\d\d$') { Aylik-Rapor $p[1]; Log ("istek: aylık rapor " + $p[1]) }
             } catch { Log ("istek " + $x.Name + ": " + $_.Exception.Message) }
         }
@@ -815,6 +818,7 @@ try {
             if ((Durum 'madenci') -eq '' -and (PanCafe-Klasor)) { try { Madenci-Kontrol; Durum 'madenci' ($simdi.ToString('s')) } catch { Log ("madenci: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-20261213') -eq '') { try { Durum 'duzelt-20261213' ($simdi.ToString('s')); Uzaktan-Duzelt-20261213 } catch { Log ("uzaktan düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-20261213') -ne '' -and (Durum 'duzelt-yevmiye') -eq '') { try { Durum 'duzelt-yevmiye' ($simdi.ToString('s')); Uzaktan-Duzelt-Yevmiye } catch { Log ("yevmiye düzeltme: " + $_.Exception.Message) } }
+            if ((Durum 'soru-yevmiye') -eq '') { try { Durum 'soru-yevmiye' ($simdi.ToString('s')); [IO.File]::WriteAllText((Join-Path $VERI 'soru.txt'), "yevmiye-1312`nali alpay`n13.12 gecesi (pazar gecesi) saat 00:09'da kasadan 1.500 TL yevmiye aldın.`nBu parayı hangi paradan aldın?`nGün sonu sayımından ÖNCE aldım (sayılan 11.050 TL'nin içinde değildi)`nGün sonu sayımından SONRA aldım (sayılan 11.050 TL'nin içindeydi)", (New-Object Text.UTF8Encoding $true)) } catch { Log ("soru: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
