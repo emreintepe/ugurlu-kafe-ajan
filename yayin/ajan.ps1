@@ -706,6 +706,19 @@ function Uzaktan-Duzelt-20261213 {   # bir kez (Emre isteği 2026-12-14): 13.12 
     "gun|$g|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-duzelt.txt')) -Encoding utf8   # düzeltilmiş 13.12 raporu yeniden gitsin
     Log '13.12 uzaktan düzeltme: Z kart 11.130 + 1.500 yevmiye'
 }
+function Uzaktan-Duzelt-Yevmiye {   # bir kez (Emre 2026-12-14): personel 1.500 yevmiyeyi bugüne (14.12) girdiyse çift sayılmasın: o kayıt 13.12'ye alınır, uzaktan eklenen silinir
+    $p = Join-Path $VERI 'masraf.csv'; if (-not (Test-Path $p)) { return }
+    $l = @(Import-Csv $p -Encoding UTF8)
+    $pers = @($l | Where-Object { $_.gun -eq '2026-12-14' -and [decimal]$_.tutar -eq 1500 -and $_.kullanici -notlike 'uzaktan*' })
+    if ($pers.Count) {
+        $pers[0].gun = '2026-12-13'; $pers[0].aciklama = (($pers[0].aciklama + ' · 13.12 yevmiyesi, güne göre taşındı').Trim(' ·'))
+        $l = @($l | Where-Object { -not ($_.kullanici -like 'uzaktan*' -and $_.gun -eq '2026-12-13' -and [decimal]$_.tutar -eq 1500) })
+        $l | Export-Csv $p -NoTypeInformation -Encoding UTF8
+        Log ('yevmiye: personelin 14.12 kaydı (' + $pers[0].zaman + ', ' + $pers[0].kasiyer + ') 13.12''ye alındı, uzaktan eklenen silindi')
+    } else { Log 'yevmiye: 14.12''de personel kaydı yok, uzaktan eklenen 1.500 kalıyor' }
+    $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
+    "gun|2026-12-13|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-yevmiye.txt')) -Encoding utf8
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -799,6 +812,7 @@ try {
             }
             if ((Durum 'madenci') -eq '' -and (PanCafe-Klasor)) { try { Madenci-Kontrol; Durum 'madenci' ($simdi.ToString('s')) } catch { Log ("madenci: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-20261213') -eq '') { try { Durum 'duzelt-20261213' ($simdi.ToString('s')); Uzaktan-Duzelt-20261213 } catch { Log ("uzaktan düzeltme: " + $_.Exception.Message) } }
+            if ((Durum 'duzelt-20261213') -ne '' -and (Durum 'duzelt-yevmiye') -eq '') { try { Durum 'duzelt-yevmiye' ($simdi.ToString('s')); Uzaktan-Duzelt-Yevmiye } catch { Log ("yevmiye düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
