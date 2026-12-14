@@ -695,6 +695,17 @@ function Kusurat-Kontrol {   # bir kez, salt okunur: 5'in katı olmayan (küsura
     $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
     Eposta @($tek) ($a.kafe + ' · PanCafe küsuratlı tutar kontrolü') "<p>5'in katı olmayan tutarların hangi işlemden geldiği ekte (salt okunur; üye adı yok).</p>" @($dosya)
 }
+function Uzaktan-Duzelt-20261213 {   # bir kez (Emre isteği 2026-12-14): 13.12 Z kartı 11.130 (fişte GENEL TOPLAM 11.660 − nakit fast satış 530) + 1.500 yevmiye
+    $g = '2026-12-13'; $z = Z-Gun $g; $an = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $kayit = [pscustomobject]@{ kayit_zamani = $an; tarih = $g; z_no = $(if ($z) { $z.z_no } else { '' }); internet = ''; gida = ''; toplam = ''; kart = '11130'
+        nakit = ''; fis_adedi = ''; kasiyer = $(if ($z -and $z.PSObject.Properties['kasiyer']) { $z.kasiyer } else { '' }); kullanici = 'uzaktan (Emre)'; pc = $env:COMPUTERNAME }
+    $kayit | Export-Csv (Join-Path $VERI 'z.csv') -Append -NoTypeInformation -Encoding UTF8
+    [pscustomobject]@{ zaman = '2026-12-14 00:08:00'; gun = $g; tur = 'Personel avansı'; tutar = '1500'; aciklama = 'yevmiye, sonradan eklendi'; kasiyer = 'ali alpay'; kullanici = 'uzaktan (Emre)' } |
+        Export-Csv (Join-Path $VERI 'masraf.csv') -Append -NoTypeInformation -Encoding UTF8
+    $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
+    "gun|$g|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-duzelt.txt')) -Encoding utf8   # düzeltilmiş 13.12 raporu yeniden gitsin
+    Log '13.12 uzaktan düzeltme: Z kart 11.130 + 1.500 yevmiye'
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -787,6 +798,7 @@ try {
                 } catch { Log ("kasım: " + $_.Exception.Message) }
             }
             if ((Durum 'madenci') -eq '' -and (PanCafe-Klasor)) { try { Madenci-Kontrol; Durum 'madenci' ($simdi.ToString('s')) } catch { Log ("madenci: " + $_.Exception.Message) } }
+            if ((Durum 'duzelt-20261213') -eq '') { try { Durum 'duzelt-20261213' ($simdi.ToString('s')); Uzaktan-Duzelt-20261213 } catch { Log ("uzaktan düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
