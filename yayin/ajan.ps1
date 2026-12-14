@@ -677,6 +677,24 @@ function Madenci-Kontrol {   # bir kez, salt okunur: PanCafe kripto madenciliği
     $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
     Eposta @($tek) ($a.kafe + ' · PanCafe madencilik kontrolü') "<p>PanCafe'de kripto madenciliğinin hangi bilgisayarlarda açık olduğu ekte (salt okunur; cüzdan adresi ve şifre yok).</p>" @($dosya)
 }
+function Kusurat-Kontrol {   # bir kez, salt okunur: 5'in katı olmayan (küsuratlı) tutarlar nereden geliyor (üye adı gönderilmez)
+    $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
+    K ("PanCafe küsuratlı tutar kontrolü · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME)
+    $b = (Get-Date).Date.AddDays(-7).ToString('yyyy-MM-dd'); $g13 = '2026-12-13'; $g14 = '2026-12-14'
+    $p = @(
+        @("Son 7 gün: işlem türüne göre küsuratlı (5'in katı olmayan) gelir kayıtları", "SELECT ISLEM, COUNT(*), SUM(PRICE), MIN(PRICE), MAX(PRICE) FROM KASAHAR WHERE GELIRGIDER <> 1 AND TARIH >= '$b' AND MOD(CAST(PRICE * 100 AS BIGINT), 500) <> 0 GROUP BY 1;"),
+        @("Son 7 gün: işlem türüne göre bütün gelir kayıtları", "SELECT ISLEM, COUNT(*), SUM(PRICE) FROM KASAHAR WHERE GELIRGIDER <> 1 AND TARIH >= '$b' GROUP BY 1;"),
+        @("Son 7 gün: en sık küsuratlı tutarlar", "SELECT FIRST 40 ISLEM, PRICE, COUNT(*) FROM KASAHAR WHERE GELIRGIDER <> 1 AND TARIH >= '$b' AND MOD(CAST(PRICE * 100 AS BIGINT), 500) <> 0 GROUP BY 1, 2 ORDER BY 3 DESC;"),
+        @("13.12: küsuratlı gelir kayıtları tek tek (saat, işlem, tutar, kasiyer, not)", "SELECT FIRST 200 CAST(TARIH AS TIME), ISLEM, PRICE, SUBSTRING(ADMINNAME FROM 1 FOR 20), SUBSTRING(NOTE FROM 1 FOR 50) FROM KASAHAR WHERE GELIRGIDER <> 1 AND TARIH >= '$g13' AND TARIH < '$g14' AND MOD(CAST(PRICE * 100 AS BIGINT), 500) <> 0 ORDER BY TARIH;"),
+        @("13.12: küsuratlı bilgisayar oturumları (masa, tarife, başlangıç, bitiş, dakika, kullanım, sipariş, indirim, toplam)", "SELECT FIRST 200 SUBSTRING(TERMINALNAME FROM 1 FOR 12), TARIFEKIND, CAST(STARTPOINT AS TIME), CAST(ENDPOINT AS TIME), USINGMIN, USINGPRICE, ORDERPRICE, DISCOUNTPRICE, TOTALPRICE FROM SESSIONS WHERE ENDPOINT >= '$g13' AND ENDPOINT < '$g14' AND MOD(CAST(TOTALPRICE * 100 AS BIGINT), 500) <> 0 ORDER BY ENDPOINT;"),
+        @("Ücret ayarları (VARIABLES: fiyat / ücret / tarife / yuvarlama)", "SELECT FIRST 60 SUBSTRING(VNAME FROM 1 FOR 40), SUBSTRING(VVALUE FROM 1 FOR 40) FROM VARIABLES WHERE (UPPER(VNAME) CONTAINING 'PRICE' OR UPPER(VNAME) CONTAINING 'UCRET' OR UPPER(VNAME) CONTAINING 'TARIF' OR UPPER(VNAME) CONTAINING 'ROUND' OR UPPER(VNAME) CONTAINING 'YUVARLA' OR UPPER(VNAME) CONTAINING 'MINUTE' OR UPPER(VNAME) CONTAINING 'DAKIKA') AND NOT (UPPER(VNAME) CONTAINING 'PASS' OR UPPER(VNAME) CONTAINING 'KEY') ORDER BY 1;"),
+        @("Ücret tablosu olabilecek tablolar", "SELECT TRIM(RDB`$RELATION_NAME) FROM RDB`$RELATIONS WHERE RDB`$SYSTEM_FLAG = 0 AND (RDB`$RELATION_NAME CONTAINING 'PRICE' OR RDB`$RELATION_NAME CONTAINING 'TARIF' OR RDB`$RELATION_NAME CONTAINING 'UCRET' OR RDB`$RELATION_NAME CONTAINING 'GROUP');")
+    )
+    foreach ($s in $p) { K ("`n== " + $s[0] + " =="); try { K (FB-Sorgu $s[1] 120) } catch { K ("HATA: " + $_.Exception.Message) } }
+    $dosya = Join-Path $VERI ("kusurat-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt"); [IO.File]::WriteAllText($dosya, $c.ToString(), [Text.Encoding]::UTF8)
+    $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
+    Eposta @($tek) ($a.kafe + ' · PanCafe küsuratlı tutar kontrolü') "<p>5'in katı olmayan tutarların hangi işlemden geldiği ekte (salt okunur; üye adı yok).</p>" @($dosya)
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -769,6 +787,7 @@ try {
                 } catch { Log ("kasım: " + $_.Exception.Message) }
             }
             if ((Durum 'madenci') -eq '' -and (PanCafe-Klasor)) { try { Madenci-Kontrol; Durum 'madenci' ($simdi.ToString('s')) } catch { Log ("madenci: " + $_.Exception.Message) } }
+            if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
