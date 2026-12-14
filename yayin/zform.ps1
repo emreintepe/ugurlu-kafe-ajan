@@ -38,8 +38,7 @@ $kart = Alan 'KREDİ KARTI (yoksa 0)' 'GÜNSONU RAPORU: GENEL TOPLAM − NAKİT 
 $zno = Alan 'Z NO (varsa)' 'Fişin en altındaki Z NO'; $y += 38
 $lk = New-Object Windows.Forms.Label; $lk.Text = 'KASİYER'; $lk.Location = New-Object Drawing.Point(16, ($y + 3)); $lk.AutoSize = $true; $f.Controls.Add($lk)
 $kim = New-Object Windows.Forms.ComboBox; $kim.Location = New-Object Drawing.Point(200, $y); $kim.Width = 160; $kim.DropDownStyle = 'DropDown'
-$kisiler = @(foreach ($ad in 'z.csv', 'sayim.csv', 'masraf.csv') { $p = Join-Path $VERI $ad; if (Test-Path $p) { Import-Csv $p -Encoding UTF8 | ForEach-Object { if ($_.PSObject.Properties['kasiyer']) { $_.kasiyer } } } }) | Where-Object { $_ } | Sort-Object -Unique
-if (@($kisiler).Count) { [void]$kim.Items.AddRange([object[]]@($kisiler)) }
+. (Join-Path $PSScriptRoot 'kisiler.ps1'); Kisi-Kutusu $kim $VERI
 $f.Controls.Add($kim); $y += 38
 $y += 10
 
@@ -53,7 +52,7 @@ $f.Add_Shown({ $kart.Focus() })
 $kaydet.Add_Click({
     $k = Sayi $kart.Text
     if ($null -eq $k) { [Windows.Forms.MessageBox]::Show('KREDİ KARTI tutarını yazın. Kart yoksa 0 yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kart.Focus(); return }
-    if (-not $kim.Text.Trim()) { [Windows.Forms.MessageBox]::Show('KASİYER adını seçin ya da yazın.', 'Eksik', 'OK', 'Warning') | Out-Null; $kim.Focus(); return }
+    if (-not $kim.Text.Trim()) { [Windows.Forms.MessageBox]::Show('KASİYER adını listeden seçin.', 'Eksik', 'OK', 'Warning') | Out-Null; $kim.Focus(); return }
     $gun = $tarih.Value.ToString('yyyy-MM-dd')
     $onceki = if (Test-Path $CSV) { @(Import-Csv $CSV -Encoding UTF8 | Where-Object { $_.tarih -eq $gun }) } else { @() }
     if ($onceki.Count) {

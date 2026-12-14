@@ -63,6 +63,7 @@ function Z-Gun($tarih) {      # o günün son girişi + kaç kez düzeltildiği
     $l = @(Z-Kayitlari | Where-Object { $_.tarih -eq $tarih })
     if (-not $l.Count) { return $null }
     $son = $l[-1]; $son | Add-Member -NotePropertyName duzeltme -NotePropertyValue ($l.Count - 1) -Force
+    $son | Add-Member -NotePropertyName ilk -NotePropertyValue $(if ($l.Count -gt 1) { $l[0] } else { $null }) -Force   # düzeltmede ilk girilen değer
     return $son
 }
 
@@ -418,6 +419,29 @@ function Gun-Ozeti($tarih) {
     $iade = @(); try { $iade = @(PanCafe-StokIade $tarih) } catch { Log ("stok iadesi: " + $_.Exception.Message) }
     [pscustomobject]@{ tarih = $tarih; z = $z; pc = $pc; silinen = $sil; iade = $iade }
 }
+function Vardiya-Html($tarih, $k, $pc, $z) {   # ara sayımlarla gün vardiyalara bölünür; her vardiyanın açığı / fazlası ayrı
+    if (-not $pc -or -not $z -or @($k.sayim).Count -lt 2) { return '' }
+    $ss = @($k.sayim | Sort-Object zaman); $gunSonu = ([datetime]$tarih).AddDays(1); $PCT = [decimal]$pc.toplam; $KART = [decimal]$z.kart
+    $satir = @(); $onceki = [decimal]0
+    foreach ($s in $ss) {
+        $t = [datetime]::ParseExact($s.zaman, 'yyyy-MM-dd HH:mm:ss', $null); $sonMu = ($s -eq $ss[-1]) -or $t -ge $gunSonu
+        $pi = if ($sonMu) { $PCT } else { PanCafe-Gelir $tarih $s.zaman }; if ($null -eq $pi) { return '' }
+        $ki = if ($PCT -gt 0) { [math]::Round($KART * $pi / $PCT, 0) } else { 0 }     # kart payı: gün sonu oranıyla (yaklaşık)
+        $mi = [decimal]0; foreach ($m in $k.masraf) { if ($sonMu -or $m.zaman -le $s.zaman) { $mi += [decimal]$m.tutar } }
+        $fi = [decimal]$s.nakit + $mi - $k.devir - ($pi - $ki)
+        $satir += [pscustomobject]@{ kim = $s.kasiyer; saat = $t.ToString('HH:mm'); sayim = $s.nakit; olmali = ($pi - $ki - $mi + $k.devir); fark = ($fi - $onceki); son = $sonMu }
+        $onceki = $fi; if ($sonMu) { break }
+    }
+    $td = "<td style='padding:2px 10px;text-align:right'>"
+    $h = "<div style='margin:8px 12px 0;font-weight:bold;color:#1e73be'>Vardiyalar</div><table style='margin:2px 12px;border-collapse:collapse;font-size:13px'>"
+    $h += "<tr style='color:#666'><td style='padding:2px 10px 2px 0'>Sayım</td><td style='padding:2px 10px'>Sayan</td>" + $td + "Sayılan</td>" + $td + "Olmalı</td>" + $td + "Bu vardiyanın farkı</td></tr>"
+    foreach ($r in $satir) {
+        $renk = if ($r.fark -lt -1) { '#c0392b' } elseif ($r.fark -gt 1) { '#c77700' } else { '#2e9e5b' }
+        $h += "<tr><td style='padding:2px 10px 2px 0'>" + $r.saat + $(if ($r.son) { ' (gün sonu)' } else { '' }) + "</td><td style='padding:2px 10px'>" + [Net.WebUtility]::HtmlEncode($r.kim) + "</td>" + $td + (TL $r.sayim) + "</td>" + $td + (TL $r.olmali) + "</td><td style='padding:2px 10px;text-align:right;font-weight:bold;color:$renk'>" + (TL $r.fark) + "</td></tr>"
+    }
+    $h += "</table><div style='margin:2px 12px;color:#555;font-size:12px'>Her satır, o sayıma kadar olan vardiyanın farkıdır (eksi = açık). Ara sayımda kredi kartı payı gün sonu oranıyla tahmin edildi, bu yüzden ara rakamlar yaklaşıktır. Vardiyaların toplamı günün kasa farkına eşittir.</div>"
+    return $h
+}
 function Gun-Html($o) {
     $z = $o.z; $pc = $o.pc; $t = [datetime]::ParseExact($o.tarih, 'yyyy-MM-dd', $null)
     $h = "<div style='$STIL'><div style='background:#1e73be;color:#fff;padding:8px 12px;font-size:16px;font-weight:bold'>" +
@@ -456,6 +480,7 @@ function Gun-Html($o) {
             if ($fark -lt -1) { $uyari += ('Kasa AÇIĞI: ' + (TL (-$fark)) + ' (son sayım ' + $k.son.kasiyer + ').') }
         }
         $h += '</table>'
+        try { $h += Vardiya-Html $o.tarih $k $pc $z } catch { Log ("vardiya bölümü: " + $_.Exception.Message) }
     }
     if ($o.iade.Count) {
         $h += "<div style='margin:8px 12px 0;font-weight:bold;color:#c0392b'>Stok iadeleri (PanCafe'de stoktan düşülen ürünler)</div><table style='margin:2px 12px;border-collapse:collapse'>"
@@ -465,7 +490,17 @@ function Gun-Html($o) {
     }
     if (-not $k.sayim.Count) { $uyari += 'Kasa sayımı girilmedi.' }
     if (-not $z) { $uyari += 'Z raporu girilmedi.' }
-    elseif ([int]$z.duzeltme -gt 0) { $uyari += ("Z raporu {0} kez düzeltilmiş (son giriş {1}, {2})." -f $z.duzeltme, $z.kayit_zamani, $z.kullanici) }
+    elseif ([int]$z.duzeltme -gt 0) {
+        $dg = @(); $i0 = $z.ilk
+        if ($i0) {
+            if ([decimal]$i0.kart -ne [decimal]$z.kart) { $dg += ('kart ' + (TL $i0.kart) + ' → ' + (TL $z.kart)) }
+            if ($i0.z_no -ne $z.z_no) { $dg += ('Z no ' + $(if ($i0.z_no) { $i0.z_no } else { 'boş' }) + ' → ' + $(if ($z.z_no) { $z.z_no } else { 'boş' })) }
+            $ik = if ($i0.PSObject.Properties['kasiyer']) { $i0.kasiyer } else { '' }; $sk = if ($z.PSObject.Properties['kasiyer']) { $z.kasiyer } else { '' }
+            if ($ik -ne $sk) { $dg += ('kasiyer ' + $(if ($ik) { $ik } else { 'boş' }) + ' → ' + $(if ($sk) { $sk } else { 'boş' })) }
+        }
+        $ilkZ = if ($i0) { ', ilk giriş ' + $i0.kayit_zamani.Substring(11, 5) } else { '' }
+        $uyari += ("Z raporu {0} kez düzeltilmiş: {1} (son giriş {2}{3}, {4})." -f $z.duzeltme, $(if ($dg.Count) { $dg -join ', ' } else { 'değer aynı' }), $z.kayit_zamani.Substring(11, 5), $ilkZ, $z.kullanici)
+    }
     if ($z -and $z.internet -and $z.gida -and [math]::Abs([decimal]$z.internet + [decimal]$z.gida - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: internet + gıda, toplamı tutmuyor.' }
     if ($z -and $z.toplam -and [math]::Abs([decimal]$z.kart + [decimal]$z.nakit - [decimal]$z.toplam) -gt 1) { $uyari += 'Z: kart + nakit, toplamı tutmuyor.' }
     foreach ($s in $o.silinen) { $uyari += ('Silinen / değiştirilen kayıt: ' + $s) }

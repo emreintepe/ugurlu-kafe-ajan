@@ -1,27 +1,31 @@
 {
-    "surum":  34,
-    "tarih":  "2026-12-13T21:51:30",
-    "tetik":  "20261213215130",
+    "surum":  35,
+    "tarih":  "2026-12-14T08:01:50",
+    "tetik":  "20261214080150",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
-                         "sha256":  "35AEE9E1A10CDC5E0E9A479DBE6324575641506B68CF3D16EA208AFD49BC28D4"
+                         "sha256":  "4EE621F351952E665180095F07F9B9AABAC0919B58F68772B4C9419A6812D344"
                      },
                      {
                          "ad":  "pancafe.ps1",
-                         "sha256":  "49F022E374B50E33E4F1B9660DFCDF5E34C5E2D7B58CC977793713657E731467"
+                         "sha256":  "7C8D91358AA41ED68E6F186B019745176174F3640B887E79D89CF2BFB247E6C1"
                      },
                      {
                          "ad":  "zform.ps1",
-                         "sha256":  "B268B6663F1DE5FB2BBCD352C04F8F9E1C4F0B53CD3AA0B4C90930B75E46A844"
+                         "sha256":  "7B3D4F270C6727FC91523614DFA3D2C0AEB9A6817E4F9D91B60E70D376A1402C"
                      },
                      {
                          "ad":  "kasa.ps1",
-                         "sha256":  "836586253DF4D7DA14A1D250BA85AAE51E0BF0C77952F875ACA82BC8E216C6FF"
+                         "sha256":  "8961AC7EAA437E41FCD3EC64BD92D6252C41560FDEB276DF9541F9FF2C4D739E"
                      },
                      {
                          "ad":  "raporiste.ps1",
                          "sha256":  "C9A2141B7D83A8762AB48C25ADF795CE33B549BB3F94A1CDD4C2896860AFF04C"
+                     },
+                     {
+                         "ad":  "kisiler.ps1",
+                         "sha256":  "1DCF6A8850ABE3074A9BD6C0BB01373642E3B4AD37C722409AC2303478EFA2B6"
                      }
                  ]
 }

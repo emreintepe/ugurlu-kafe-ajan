@@ -28,6 +28,13 @@ function PanCafe-Gun($tarih) {
     return [pscustomobject]$r
 }
 
+function PanCafe-Gelir($tarih, $son) {   # günün 00:00'ından $son anına kadar PanCafe geliri (vardiya hesabı için); okunamazsa $null
+    if (-not (PanCafe-Klasor) -or -not (FB-Isql)) { return $null }
+    $t = 0; $var = $false
+    foreach ($s in (FB-Satirlar "SELECT COUNT(*), SUM(PRICE) FROM KASAHAR WHERE GELIRGIDER <> 1 AND TARIH >= '$tarih' AND TARIH < '$son';")) { $var = $true; $t = Ondalik $s[1] }
+    if (-not $var) { return $null }; return [decimal]$t
+}
+
 function PanCafe-Silinenler($tarih) {
     if (-not (PanCafe-Klasor) -or -not (FB-Isql)) { return @() }
     $ert = ([datetime]::ParseExact($tarih, 'yyyy-MM-dd', $null)).AddDays(1).ToString('yyyy-MM-dd')

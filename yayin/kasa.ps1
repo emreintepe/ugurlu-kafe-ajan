@@ -47,6 +47,7 @@ function Dugme($f, $metin, $y) {
     $b.BackColor = $MAVI; $b.ForeColor = 'White'; $b.FlatStyle = 'Flat'; $f.Controls.Add($b); $b
 }
 function Uyar($m) { [Windows.Forms.MessageBox]::Show($m, 'Eksik', 'OK', 'Warning') | Out-Null }
+if (Test-Path (Join-Path $PSScriptRoot 'kisiler.ps1')) { . (Join-Path $PSScriptRoot 'kisiler.ps1') }
 function Kisiler { @(Oku 'sayim.csv') + @(Oku 'masraf.csv') + @(Oku 'z.csv') | ForEach-Object { $_.kasiyer } | Where-Object { $_ } | Sort-Object -Unique }
 
 function Son-Kisi { $l = @(@(Oku 'sayim.csv') + @(Oku 'masraf.csv') | Where-Object { $_.kasiyer } | Sort-Object zaman); if ($l.Count) { $l[-1].kasiyer } else { '' } }
@@ -61,7 +62,7 @@ switch ($Mod) {
 'sayim' {
     $f = Form 'Kasa Sayımı' 250
     Etiket $f 'Kasadaki nakit' 60; $nakit = Kutu $f 56; $nakit.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
-    Etiket $f 'Sayan' 110; $kim = Secim $f 106 (Kisiler)
+    Etiket $f 'Sayan' 110; $kim = Secim $f 106 @(); Kisi-Kutusu $kim $VERI
     $bilgi = New-Object Windows.Forms.Label; $bilgi.Location = New-Object Drawing.Point(16, 144); $bilgi.Size = New-Object Drawing.Size(350, 40); $bilgi.ForeColor = 'Gray'
     $bilgi.Text = 'Çekmecedeki bütün parayı sayın. Gece Z''den sonra ve vardiya devrinde.'; $f.Controls.Add($bilgi)
     $b = Dugme $f 'Kaydet' 192
@@ -69,7 +70,7 @@ switch ($Mod) {
     $b.Add_Click({
         $n = Sayi $nakit.Text
         if ($null -eq $n) { Uyar 'Kasadaki nakdi yazın.'; $nakit.Focus(); return }
-        if (-not $kim.Text.Trim()) { Uyar 'Adınızı yazın.'; $kim.Focus(); return }
+        if (-not $kim.Text.Trim()) { Uyar 'Adınızı listeden seçin.'; $kim.Focus(); return }
         try {
             Yaz 'sayim.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (SayimGunu); tur = 'Sayım'; kasiyer = $kim.Text.Trim()
                 nakit = $n.ToString($inv); not_ = ''; kullanici = $env:USERNAME })
@@ -93,14 +94,14 @@ switch ($Mod) {
     }
     Etiket $f 'Tutar' 262; $tutar = Kutu $f 258; $tutar.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
     Etiket $f 'Not (isteğe bağlı)' 306; $acik = Kutu $f 302 $false
-    Etiket $f 'Kasiyer' 344; $kim = Secim $f 340 (Kisiler)
+    Etiket $f 'Kasiyer' 344; $kim = Secim $f 340 @(); Kisi-Kutusu $kim $VERI
     $b = Dugme $f 'Kaydet' 374; $b.Height = 36
     Enter-Sirasi $f @($tutar, $acik, $kim) $b
     $b.Add_Click({
         $t = Sayi $tutar.Text
         if (-not $script:secilen) { Uyar 'Ne için olduğunu seçin (üstteki düğmeler).'; return }
         if ($null -eq $t -or $t -le 0) { Uyar 'Tutarı yazın.'; $tutar.Focus(); return }
-        if (-not $kim.Text.Trim()) { Uyar 'Adınızı yazın.'; $kim.Focus(); return }
+        if (-not $kim.Text.Trim()) { Uyar 'Adınızı listeden seçin.'; $kim.Focus(); return }
         try {
             Yaz 'masraf.csv' ([pscustomobject]@{ zaman = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); gun = (Takvim); tur = $script:secilen; tutar = $t.ToString($inv)
                 aciklama = $acik.Text.Trim(); kasiyer = $kim.Text.Trim(); kullanici = $env:USERNAME })
