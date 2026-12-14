@@ -419,6 +419,8 @@ function Gun-Ozeti($tarih) {
     $iade = @(); try { $iade = @(PanCafe-StokIade $tarih) } catch { Log ("stok iadesi: " + $_.Exception.Message) }
     [pscustomobject]@{ tarih = $tarih; z = $z; pc = $pc; silinen = $sil; iade = $iade }
 }
+function Fark-Metin($f) { if ([math]::Abs($f) -le 1) { '0 ₺ tamam' } elseif ($f -gt 0) { (TL $f) + ' fazla' } else { (TL (-$f)) + ' eksik' } }
+function Fark-Renk($f) { if ($f -lt -1) { '#c0392b' } elseif ($f -gt 1) { '#c77700' } else { '#2e9e5b' } }
 function Vardiya-Html($tarih, $k, $pc, $z) {   # ara sayımlarla gün vardiyalara bölünür; her vardiyanın açığı / fazlası ayrı
     if (-not $pc -or -not $z -or @($k.sayim).Count -lt 2) { return '' }
     $ss = @($k.sayim | Sort-Object zaman); $gunSonu = ([datetime]$tarih).AddDays(1); $PCT = [decimal]$pc.toplam; $KART = [decimal]$z.kart
@@ -436,10 +438,10 @@ function Vardiya-Html($tarih, $k, $pc, $z) {   # ara sayımlarla gün vardiyalar
     $h = "<div style='margin:8px 12px 0;font-weight:bold;color:#1e73be'>Vardiyalar</div><table style='margin:2px 12px;border-collapse:collapse;font-size:13px'>"
     $h += "<tr style='color:#666'><td style='padding:2px 10px 2px 0'>Sayım</td><td style='padding:2px 10px'>Sayan</td>" + $td + "Sayılan</td>" + $td + "Olmalı</td>" + $td + "Bu vardiyanın farkı</td></tr>"
     foreach ($r in $satir) {
-        $renk = if ($r.fark -lt -1) { '#c0392b' } elseif ($r.fark -gt 1) { '#c77700' } else { '#2e9e5b' }
-        $h += "<tr><td style='padding:2px 10px 2px 0'>" + $r.saat + $(if ($r.son) { ' (gün sonu)' } else { '' }) + "</td><td style='padding:2px 10px'>" + [Net.WebUtility]::HtmlEncode($r.kim) + "</td>" + $td + (TL $r.sayim) + "</td>" + $td + (TL $r.olmali) + "</td><td style='padding:2px 10px;text-align:right;font-weight:bold;color:$renk'>" + (TL $r.fark) + "</td></tr>"
+        $renk = Fark-Renk $r.fark
+        $h += "<tr><td style='padding:2px 10px 2px 0'>" + $r.saat + $(if ($r.son) { ' (gün sonu)' } else { '' }) + "</td><td style='padding:2px 10px'>" + [Net.WebUtility]::HtmlEncode($r.kim) + "</td>" + $td + (TL $r.sayim) + "</td>" + $td + (TL $r.olmali) + "</td><td style='padding:2px 10px;text-align:right;font-weight:bold;color:$renk'>" + (Fark-Metin $r.fark) + "</td></tr>"
     }
-    $h += "</table><div style='margin:2px 12px;color:#555;font-size:12px'>Her satır, o sayıma kadar olan vardiyanın farkıdır (eksi = açık). Ara sayımda kredi kartı payı gün sonu oranıyla tahmin edildi, bu yüzden ara rakamlar yaklaşıktır. Vardiyaların toplamı günün kasa farkına eşittir.</div>"
+    $h += "</table><div style='margin:2px 12px;color:#555;font-size:12px'>Her satır, o sayıma kadar olan vardiyanın farkıdır. Ara sayımda kredi kartı payı gün sonu oranıyla tahmin edildi, bu yüzden ara rakamlar yaklaşıktır. Vardiyaların toplamı günün kasa farkına eşittir.</div>"
     return $h
 }
 function Gun-Html($o) {
@@ -476,7 +478,7 @@ function Gun-Html($o) {
         }
         if ($k.son -and $z -and $pc) {
             $fark = [decimal]$k.son.nakit + $k.msTop - $k.devir - ([decimal]$pc.toplam - [decimal]$z.kart)
-            $h += Satir 'Kasa farkı (sayım − olması gereken)' (TL $fark) $(if ([math]::Abs($fark) -gt 1) { '#c0392b' } else { '#2e9e5b' }) $true
+            $h += Satir 'Kasa farkı (sayım − olması gereken)' (Fark-Metin $fark) (Fark-Renk $fark) $true
             if ($fark -lt -1) { $uyari += ('Kasa AÇIĞI: ' + (TL (-$fark)) + ' (son sayım ' + $k.son.kasiyer + ').') }
         }
         $h += '</table>'
