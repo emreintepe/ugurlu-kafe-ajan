@@ -74,6 +74,8 @@ function Kasa-Gun($tarih) {
     $sy = @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $tarih })
     $son = $sy | Sort-Object zaman | Select-Object -Last 1      # günün son sayımı = gün sonu
     $a = Ayar; $dv = if ($a.PSObject.Properties['kasa_devir'] -and $a.kasa_devir) { [decimal]$a.kasa_devir } else { 0 }
+    # devir = önceki günün gün sonu sayımı (2026-12-14'ten itibaren; Emre 2026-12-15)
+    if ($tarih -ge '2026-12-14') { $dun = ([datetime]$tarih).AddDays(-1).ToString('yyyy-MM-dd'); $os = @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $dun }) | Sort-Object zaman | Select-Object -Last 1; if ($os) { $dv = [decimal]$os.nakit } }
     $top = 0; foreach ($m in $ms) { $top += [decimal]$m.tutar }
     [pscustomobject]@{ masraf = $ms; sayim = $sy; son = $son; msTop = $top; devir = $dv }
 }
@@ -464,7 +466,8 @@ function Gun-Html($o) {
     if ($pc -and $z) {
         $h += "<tr><td colspan=2><hr style='border:0;border-top:1px solid #ddd'></td></tr>"
         $k0 = Kasa-Gun $o.tarih
-        $h += Satir $(if ($k0.msTop) { 'Kasada nakit olmalı (PanCafe − Z kredi kartı − çıkışlar)' } else { 'Kasada nakit olmalı (PanCafe − Z kredi kartı)' }) (TL ([decimal]$pc.toplam - [decimal]$z.kart - $k0.msTop + $k0.devir)) '#1e73be' $true
+        if ($k0.devir) { $h += Satir 'Devir (önceki gün sonu sayımı)' (TL $k0.devir) }
+        $h += Satir $(if ($k0.msTop) { 'Kasada nakit olmalı (devir + PanCafe − Z kredi kartı − çıkışlar)' } else { 'Kasada nakit olmalı (PanCafe − Z kredi kartı)' }) (TL ([decimal]$pc.toplam - [decimal]$z.kart - $k0.msTop + $k0.devir)) '#1e73be' $true
     }
     $h += '</table>'
     $uyari = @()
@@ -733,6 +736,10 @@ function Uzaktan-Yevmiye-Sonra {   # bir kez (Emre 2026-12-14): ali alpay cevab�
     $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
     "gun|2026-12-13|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-yevmiye2.txt')) -Encoding utf8
 }
+function Uzaktan-Devir-1412 {   # bir kez: devir düzeltmesiyle 14.12 raporunu yeniden gönder
+    $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
+    "gun|2026-12-14|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-devir.txt')) -Encoding utf8
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -828,6 +835,7 @@ try {
             if ((Durum 'duzelt-20261213') -eq '') { try { Durum 'duzelt-20261213' ($simdi.ToString('s')); Uzaktan-Duzelt-20261213 } catch { Log ("uzaktan düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-20261213') -ne '' -and (Durum 'duzelt-yevmiye') -eq '') { try { Durum 'duzelt-yevmiye' ($simdi.ToString('s')); Uzaktan-Duzelt-Yevmiye } catch { Log ("yevmiye düzeltme: " + $_.Exception.Message) } }
             if ((Durum 'soru-yevmiye') -eq '') { try { Durum 'soru-yevmiye' ($simdi.ToString('s')); [IO.File]::WriteAllText((Join-Path $VERI 'soru.txt'), "yevmiye-1312`nali alpay`n13.12 gecesi (pazar gecesi) saat 00:09'da kasadan 1.500 TL yevmiye aldın.`nBu parayı hangi paradan aldın?`nGün sonu sayımından ÖNCE aldım (sayılan 11.050 TL'nin içinde değildi)`nGün sonu sayımından SONRA aldım (sayılan 11.050 TL'nin içindeydi)", (New-Object Text.UTF8Encoding $true)) } catch { Log ("soru: " + $_.Exception.Message) } }
+            if ((Durum 'devir-1412') -eq '') { try { Durum 'devir-1412' ($simdi.ToString('s')); Uzaktan-Devir-1412 } catch { Log ("devir 1412: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-yevmiye') -ne '' -and (Durum 'yevmiye-sonra') -eq '') { try { Durum 'yevmiye-sonra' ($simdi.ToString('s')); Uzaktan-Yevmiye-Sonra } catch { Log ("yevmiye sonra: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
