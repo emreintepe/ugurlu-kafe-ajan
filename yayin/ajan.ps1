@@ -174,7 +174,7 @@ function Yedek-Al {
                 $yol = Join-Path $hedef $goreli; New-Item -ItemType Directory -Force (Split-Path $yol -Parent) | Out-Null
                 $gz = New-Object IO.Compression.GZipStream([IO.File]::Create($yol + '.gz'), [IO.Compression.CompressionMode]::Compress)
                 try { $gz.Write($bayt, 0, $bayt.Length) } finally { $gz.Close() }
-                if ($o -and [int64]$bayt.Length -lt [int64]$o.boyut) {
+                if ($o -and [int64]$bayt.Length -lt [int64]$o.boyut -and $goreli -notmatch 'messages\.msg$') {
                     $uyari += ("{0} küçüldü: {1:N0} → {2:N0} bayt" -f $goreli, [int64]$o.boyut, $bayt.Length)
                 }
             }
@@ -200,6 +200,42 @@ function Internet-Var {
         try { if ($c.ConnectAsync($h, 443).Wait(3000) -and $c.Connected) { return $true } } catch {} finally { $c.Close() }
     }
     return $false
+}
+# ---------- PanCafe olay kaydı (Data\messages.msg) ----------
+# Dosya ~1000 satırlık döner kayıt: eski satırlar düşer. Nabızda (5 dk) yeni satırlar veri\olay\YYYY-MM.txt'ye eklenir;
+# önceki görüntünün kalan kısmı yeni görüntünün başıyla tutmazsa (satır silinmiş / değiştirilmiş) uyarı + iki görüntü saklanır.
+function Olay-Satirlari($bayt) {
+    $s = [Text.Encoding]::GetEncoding(1254).GetString($bayt)
+    $s = [regex]::Replace($s, "\\'([0-9a-fA-F]{2})", { param($m) [Text.Encoding]::GetEncoding(1254).GetString([byte[]]@([Convert]::ToByte($m.Groups[1].Value, 16))) })
+    $s = $s -replace '\\par\b', "`n" -replace '\{\\(fonttbl|colortbl)[^}]*\}+', '' -replace '\\[a-z]+-?\d* ?', '' -replace '[{}\x00]', ''
+    @($s -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d\d:\d\d:\d\d->' })
+}
+function Olay-Topla {
+    $k = Durum 'pancafe-klasor'; if (-not $k) { return }
+    $p = Join-Path $k 'Data\messages.msg'; if (-not (Test-Path $p)) { return }
+    try { $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite,Delete'); try { $ms = New-Object IO.MemoryStream; $fs.CopyTo($ms) } finally { $fs.Close() } } catch { return }
+    $S = Olay-Satirlari $ms.ToArray(); if (-not $S.Count) { return }
+    $D = Join-Path $VERI 'olay'; New-Item -ItemType Directory -Force $D | Out-Null
+    $onc = Join-Path $D 'son-goruntu.txt'; $simdi = Get-Date
+    $P = if (Test-Path $onc) { @(Get-Content $onc -Encoding UTF8) } else { @() }
+    $yeni = $S
+    if ($P.Count) {
+        $sj = ($S -join "`n") + "`n"; $kay = -1
+        for ($i = 0; $i -lt $P.Count; $i++) { $parca = (($P[$i..($P.Count - 1)]) -join "`n") + "`n"; if ($sj.StartsWith($parca)) { $kay = $i; break } }
+        if ($kay -ge 0) { $yeni = if ($S.Count -gt $P.Count - $kay) { $S[($P.Count - $kay)..($S.Count - 1)] } else { @() } }
+        else {
+            $ust = @($S | Where-Object { $P -contains $_ }).Count   # ortak satır varsa kayıt dönmekle açıklanamaz → silme / değişiklik şüphesi
+            $tag = $simdi.ToString('yyyyMMdd-HHmm'); Copy-Item $onc (Join-Path $D "uyusmaz-$tag-once.txt"); $S | Out-File (Join-Path $D "uyusmaz-$tag-sonra.txt") -Encoding utf8
+            $m = if ($ust) { "PanCafe olay kaydı tutmuyor: önceki satırlardan bazıları silinmiş ya da değiştirilmiş ($tag)" } else { "PanCafe olay kaydında boşluk: iki okuma arasında 1000+ satır geçmiş ya da dosya sıfırlanmış ($tag)" }
+            ("{0:s};{1}" -f $simdi, $m) | Out-File (Join-Path $D 'uyari.txt') -Append -Encoding utf8; Log ("UYARI " + $m)
+            $yeni = @($S | Where-Object { $P -notcontains $_ })
+        }
+    }
+    if ($yeni.Count) {
+        $ay = Join-Path $D ($simdi.ToString('yyyy-MM') + '.txt'); $saat = $simdi.ToString('HH:mm:ss')
+        $yeni | ForEach-Object { $g = if ($_.Substring(0, 8) -gt $saat) { $simdi.AddDays(-1) } else { $simdi }; $g.ToString('yyyy-MM-dd') + ' ' + $_ } | Out-File $ay -Append -Encoding utf8
+    }
+    [IO.File]::WriteAllLines($onc, [string[]]$S, (New-Object Text.UTF8Encoding $false))
 }
 function Nabiz {
     $pc = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pncserver' })
@@ -514,6 +550,8 @@ function Gun-Html($o) {
     foreach ($s in $o.silinen) { $uyari += ('Silinen / değiştirilen kayıt: ' + $s) }
     $kucul = Join-Path $VERI 'kuculme.txt'
     if (Test-Path $kucul) { Get-Content $kucul -Encoding UTF8 | Where-Object { $_ -like ($o.tarih + '*') } | ForEach-Object { $uyari += ('PanCafe veri dosyası küçüldü (silme olabilir): ' + ($_ -split ';', 2)[1]) } }
+    $olayU = Join-Path $VERI 'olay\uyari.txt'
+    if (Test-Path $olayU) { Get-Content $olayU -Encoding UTF8 | Where-Object { $_ -like ($o.tarih + '*') } | ForEach-Object { $uyari += ($_ -split ';', 2)[1] } }
     if (-not $pc) { $uyari += 'PanCafe rakamları ve silme kontrolü, PanCafe veri biçimi çözülünce otomatik başlayacak. Veri kopyaları şimdiden saatlik alınıyor.' }
     if ($uyari.Count) { $h += "<div style='margin:4px 12px;color:#c0392b'>" + (($uyari | ForEach-Object { '⚠ ' + [Net.WebUtility]::HtmlEncode($_) }) -join '<br>') + '</div>' }
     try { $h += Saglik-Html $o.tarih } catch { Log ("sağlık bölümü: " + $_.Exception.Message) }
@@ -590,7 +628,8 @@ function Aylik-Rapor($ay, [switch]$Html, [string]$Bilgi = '', [switch]$SistemYok
     }
     $h += "<div style='margin:6px 0 0;color:#999;font-size:9px'>Kasa farkı = gün sonu sayımı + kasadan çıkan − (PanCafe − kart). ▼ açık, ▲ fazla. Ajan sürüm " + (Surum) + " · " + $env:COMPUTERNAME + "</div></div>"
     if ($Html) { return $h }
-    Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', $tr) + ' aylık rapor') $h
+    $olayAy = Join-Path $VERI ('olay\' + $ay + '.txt'); $ekA = @(if (Test-Path $olayAy) { $olayAy })
+    Eposta $a.alicilar ($a.kafe + ' · ' + $bas.ToString('MMMM yyyy', $tr) + ' aylık rapor') $h $ekA
 }
 
 # ---------- keşif ----------
@@ -809,7 +848,7 @@ try {
         'kesif'  { Kesif }
         'rapor'  { Gunluk-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }) }
         'ay'     { Aylik-Rapor $(if ($Arg) { $Arg } else { (Get-Date).AddMonths(-1).ToString('yyyy-MM') }) }
-        'nabiz'  { Nabiz; try { Istekleri-Isle } catch { Log ("istekler: " + $_.Exception.Message) }; try { Hizli-Bak } catch { } }
+        'nabiz'  { Nabiz; try { Olay-Topla } catch { Log ("olay: " + $_.Exception.Message) }; try { Istekleri-Isle } catch { Log ("istekler: " + $_.Exception.Message) }; try { Hizli-Bak } catch { } }
         'yedek'  { Bulut-Yedek $(if ($Arg) { $Arg } else { (Get-Date).ToString('yyyy-MM-dd') }) }
         'saatlik' {
             $script:Kilit = New-Object Threading.Mutex($false, 'Global\UgurluKafeSaatlik')
