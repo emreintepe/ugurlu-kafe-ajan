@@ -1,11 +1,11 @@
 {
-    "surum":  43,
-    "tarih":  "2026-12-16T00:21:02",
-    "tetik":  "20261216002102",
+    "surum":  44,
+    "tarih":  "2026-12-17T01:19:55",
+    "tetik":  "20261217011955",
     "dosyalar":  [
                      {
                          "ad":  "ajan.ps1",
-                         "sha256":  "FF7805283363A6D52CAA0EE990C8A171217E60BDBD3276A20E1EA7CA68D352BF"
+                         "sha256":  "3965F38DD89A65E74AC5C1342677E5EC9573B124835F2C6433F2AB01D932B1CB"
                      },
                      {
                          "ad":  "pancafe.ps1",

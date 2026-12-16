@@ -740,6 +740,31 @@ function Uzaktan-Devir-1412 {   # bir kez: devir düzeltmesiyle 14.12 raporunu y
     $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null
     "gun|2026-12-14|uzaktan" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-devir.txt')) -Encoding utf8
 }
+function Mesaj-Kucul-Kontrol {   # bir kez, salt okunur (Emre 2026-12-17): Data\messages.msg 15.12'de küçüldü → son 4 günün yedek sürümleri + küçülme kaydı teknik alıcıya
+    $cik = Join-Path $VERI ('mesaj-kontrol-' + (Get-Date -Format 'yyyyMMdd-HHmm')); New-Item -ItemType Directory -Force $cik | Out-Null
+    $c = New-Object Text.StringBuilder; function K($m) { [void]$c.AppendLine($m) }
+    K ("messages.msg sürümleri · " + (Get-Date -Format s) + " · " + $env:COMPUTERNAME)
+    $kucul = Join-Path $VERI 'kuculme.txt'; if (Test-Path $kucul) { K "`n== kuculme.txt =="; Get-Content $kucul -Encoding UTF8 | ForEach-Object { K $_ } }
+    $sinir = (Get-Date).AddDays(-4).ToString('yyyyMMdd'); $ekler = @()
+    K "`n== yedek sürümleri (klasör, boyut) =="
+    Get-ChildItem (Join-Path $VERI 'yedek') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}-\d{2}$' -and $_.Name.Substring(0, 8) -ge $sinir } | Sort-Object Name | ForEach-Object {
+        Get-ChildItem $_.FullName -Recurse -File -Filter 'messages.msg*.gz' -ErrorAction SilentlyContinue | ForEach-Object {
+            $dk = $_.Directory.FullName.Substring((Join-Path $VERI 'yedek').Length).TrimStart('\').Split('\')[0]
+            $hedef = Join-Path $cik ($dk + '-' + $_.BaseName)
+            $gz = New-Object IO.Compression.GZipStream([IO.File]::OpenRead($_.FullName), [IO.Compression.CompressionMode]::Decompress)
+            try { $o = [IO.File]::Create($hedef); try { $gz.CopyTo($o) } finally { $o.Close() } } finally { $gz.Close() }
+            K ("{0}  {1:N0} bayt" -f $dk, (Get-Item $hedef).Length); $ekler += $hedef
+        }
+    }
+    $k = PanCafe-Klasor
+    if ($k) { $m = Get-ChildItem (Join-Path $k 'Data') -Recurse -File -Filter 'messages.msg' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($m) { $hedef = Join-Path $cik 'simdi-messages.msg'; $fs = Dosya-Ac $m.FullName; try { $o = [IO.File]::Create($hedef); try { $fs.CopyTo($o) } finally { $o.Close() } } finally { $fs.Close() }
+            K ("şimdiki  {0:N0} bayt, son yazma {1:s}" -f (Get-Item $hedef).Length, $m.LastWriteTime); $ekler += $hedef } }
+    $ozet = Join-Path $cik 'ozet.txt'; [IO.File]::WriteAllText($ozet, $c.ToString(), [Text.Encoding]::UTF8)
+    $zip = $cik + '.zip'; Compress-Archive -Path (@($ozet) + $ekler) -DestinationPath $zip -Force
+    $a = Ayar; $tek = if ($a.teknik_alici) { $a.teknik_alici } else { @($a.alicilar)[0] }
+    Eposta @($tek) ($a.kafe + ' · messages.msg küçülme kontrolü') "<p>messages.msg yedek sürümleri ve küçülme kaydı ekte (salt okunur).</p>" @($zip)
+}
 function Kesif {
     $c = New-Object Text.StringBuilder
     function K($m) { [void]$c.AppendLine($m) }
@@ -838,6 +863,7 @@ try {
             if ((Durum 'devir-1412') -eq '') { try { Durum 'devir-1412' ($simdi.ToString('s')); Uzaktan-Devir-1412 } catch { Log ("devir 1412: " + $_.Exception.Message) } }
             if ((Durum 'duzelt-yevmiye') -ne '' -and (Durum 'yevmiye-sonra') -eq '') { try { Durum 'yevmiye-sonra' ($simdi.ToString('s')); Uzaktan-Yevmiye-Sonra } catch { Log ("yevmiye sonra: " + $_.Exception.Message) } }
             if ((Durum 'kusurat') -eq '' -and (PanCafe-Klasor)) { try { Kusurat-Kontrol; Durum 'kusurat' ($simdi.ToString('s')) } catch { Log ("küsurat: " + $_.Exception.Message) } }
+            if ((Durum 'mesaj-kucul') -eq '' -and (PanCafe-Klasor)) { try { Durum 'mesaj-kucul' ($simdi.ToString('s')); Mesaj-Kucul-Kontrol } catch { Log ("mesaj küçülme: " + $_.Exception.Message) } }
             if ((Durum 'kesif') -eq '') { try { Kesif; Durum 'kesif' ($simdi.ToString('s')) } catch { Log ("keşif: " + $_.Exception.Message) } }
             $dun = $simdi.AddDays(-1).ToString('yyyy-MM-dd')
             if ($simdi.Hour -ge [int]$a.rapor_saati -and (Durum 'gunluk') -ne $dun) {
