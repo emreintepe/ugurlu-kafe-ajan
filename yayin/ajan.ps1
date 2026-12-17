@@ -244,7 +244,7 @@ function Nabiz {
 function Gun-Sonu-Hazir($tarih) {   # Z girildi VE nakit sayıldı mı? Sayım, Z girişine 2 saatten yakın olmalı (gün içindeki ara sayım sayılmaz)
     $z = Z-Gun $tarih; if (-not $z) { return $false }
     $zz = [datetime]::ParseExact($z.kayit_zamani, 'yyyy-MM-dd HH:mm:ss', $null)
-    foreach ($s in @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $tarih })) { if ([math]::Abs(([datetime]::ParseExact($s.zaman, 'yyyy-MM-dd HH:mm:ss', $null) - $zz).TotalHours) -le 2) { return $true } }
+    foreach ($s in @(Csv-Oku 'sayim.csv' | Where-Object { $_.gun -eq $tarih })) { if ($s.PSObject.Properties['not_'] -and $s.not_ -eq 'gün sonu') { return $true }; if ([math]::Abs(([datetime]::ParseExact($s.zaman, 'yyyy-MM-dd HH:mm:ss', $null) - $zz).TotalHours) -le 2) { return $true } }
     return $false
 }
 function Istekleri-Isle {   # "Rapor İste" ekranı ve Z formu veri\istek\ altına dosya bırakır; nabız (5 dk) bunları gönderir

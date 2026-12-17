@@ -58,6 +58,70 @@ function Enter-Sirasi($f, $kutular, $dugme) {   # Enter: sonraki kutu, sonuncuda
     }
     $f.AcceptButton = $null; $ilk = $kutular[0]; $f.Add_Shown({ $ilk.Focus() }.GetNewClosure())
 }
+function Gun-Sonu($gun, $zIste, $sayIste) {   # gece 00:00'dan sonra: kasiyer + POS kartı + kasa sayımı girilmeden KAPANMAZ (Emre 2026-12-17)
+    $gunYazi = ([datetime]::ParseExact($gun, 'yyyy-MM-dd', $null)).ToString('dd.MM.yyyy dddd', $tr)
+    $f = New-Object Windows.Forms.Form
+    $f.Text = 'GÜN SONU'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.ControlBox = $false; $f.TopMost = $true; $f.ShowInTaskbar = $true
+    $f.Font = New-Object Drawing.Font('Segoe UI', 12); $f.BackColor = 'White'
+    $u = New-Object Windows.Forms.Label; $u.Text = '  GÜN SONU · ' + $gunYazi; $u.Dock = 'Top'; $u.Height = 48; $u.BackColor = $MAVI; $u.ForeColor = 'White'; $u.TextAlign = 'MiddleLeft'
+    $u.Font = New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold); $f.Controls.Add($u)
+    $script:gy = 60
+    function Baslik($metin) { $l = New-Object Windows.Forms.Label; $l.Text = $metin; $l.Location = New-Object Drawing.Point(16, $script:gy); $l.AutoSize = $true; $l.Font = New-Object Drawing.Font('Segoe UI', 12, [Drawing.FontStyle]::Bold); $f.Controls.Add($l); $script:gy += 30 }
+    function Not_($metin) { $l = New-Object Windows.Forms.Label; $l.Text = $metin; $l.Location = New-Object Drawing.Point(34, $script:gy); $l.Size = New-Object Drawing.Size(420, 40); $l.ForeColor = 'DimGray'; $l.Font = New-Object Drawing.Font('Segoe UI', 10); $f.Controls.Add($l); $script:gy += 40 }
+    function Para { $t = New-Object Windows.Forms.TextBox; $t.Location = New-Object Drawing.Point(34, $script:gy); $t.Width = 220; $t.TextAlign = 'Right'; $t.Font = New-Object Drawing.Font('Segoe UI', 16, [Drawing.FontStyle]::Bold); $f.Controls.Add($t); $script:gy += 48; $t }
+    $no = 1
+    $sira = @()
+    Baslik ("$no. Adınızı seçin"); $no++
+    $kim = New-Object Windows.Forms.ComboBox; $kim.Location = New-Object Drawing.Point(34, $script:gy); $kim.Width = 260; $kim.Font = New-Object Drawing.Font('Segoe UI', 13); $f.Controls.Add($kim); Kisi-Kutusu $kim $VERI; $script:gy += 50
+    $sira += $kim
+    $kart = $null; $zno = $null; $nakit = $null
+    if ($zIste) {
+        Baslik ("$no. POS gün sonu: KREDİ KARTI toplamı"); $no++
+        Not_ 'POS cihazından gün sonu raporu alın. GENEL TOPLAM − NAKİT İŞLEMLER. Kart yoksa 0.'
+        $kart = Para; $sira += $kart
+        $l = New-Object Windows.Forms.Label; $l.Text = 'Z NO (varsa):'; $l.Location = New-Object Drawing.Point(34, ($script:gy + 4)); $l.AutoSize = $true; $l.Font = New-Object Drawing.Font('Segoe UI', 10); $f.Controls.Add($l)
+        $zno = New-Object Windows.Forms.TextBox; $zno.Location = New-Object Drawing.Point(140, $script:gy); $zno.Width = 114; $f.Controls.Add($zno); $script:gy += 44; $sira += $zno
+    }
+    if ($sayIste) {
+        Baslik ("$no. Çekmecedeki BÜTÜN parayı sayın, yazın"); $no++
+        Not_ 'Bozuklukla birlikte, kasadaki nakdin tamamı.'
+        $nakit = Para; $sira += $nakit
+    }
+    $b = New-Object Windows.Forms.Button; $b.Text = 'KAYDET'; $b.Location = New-Object Drawing.Point(34, ($script:gy + 6)); $b.Size = New-Object Drawing.Size(420, 50)
+    $b.BackColor = $MAVI; $b.ForeColor = 'White'; $b.FlatStyle = 'Flat'; $b.Font = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold); $f.Controls.Add($b)
+    $alt = New-Object Windows.Forms.Label; $alt.Text = 'Bu pencere doldurulmadan kapanmaz.'; $alt.Location = New-Object Drawing.Point(34, ($script:gy + 62)); $alt.AutoSize = $true; $alt.ForeColor = 'DimGray'; $alt.Font = New-Object Drawing.Font('Segoe UI', 9); $f.Controls.Add($alt)
+    $f.ClientSize = New-Object Drawing.Size(480, ($script:gy + 90))
+    Enter-Sirasi $f $sira $b
+    $script:gsTamam = $false
+    $f.Add_FormClosing({ param($s, $e) if (-not $script:gsTamam -and $e.CloseReason -eq 'UserClosing') { $e.Cancel = $true; Uyar 'Gün sonu bitmeden bu pencere kapanmaz. Kutuları doldurup KAYDET''e basın.' } })
+    $b.Add_Click({
+        if (-not $kim.Text.Trim() -or $kim.Text -eq $global:YENI_KISI) { Uyar 'Önce ADINIZI listeden seçin (1. adım).'; $kim.Focus(); $kim.DroppedDown = $true; return }
+        $k = $null; $n = $null
+        if ($kart) { $k = Sayi $kart.Text; if ($null -eq $k) { Uyar 'KREDİ KARTI toplamını yazın. Kart yoksa 0 yazın.'; $kart.Focus(); return } }
+        if ($nakit) {
+            $n = Sayi $nakit.Text; if ($null -eq $n) { Uyar 'Kasadaki nakdi sayıp yazın.'; $nakit.Focus(); return }
+            if ($n -eq 0 -and [Windows.Forms.MessageBox]::Show('Kasada hiç para yok mu? (0 yazdınız)', 'Emin misiniz?', 'YesNo', 'Question') -ne 'Yes') { $nakit.Focus(); return }
+        }
+        $ozet = 'Kasiyer: ' + $kim.Text.Trim()
+        if ($kart) { $ozet += "`nKredi kartı: " + (TL $k) }
+        if ($nakit) { $ozet += "`nKasadaki nakit: " + (TL $n) }
+        if ([Windows.Forms.MessageBox]::Show(($ozet + "`n`nRakamlar doğru mu?"), 'Kontrol', 'YesNo', 'Question') -ne 'Yes') { return }
+        try {
+            $simdi = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+            if ($kart) {
+                Yaz 'z.csv' ([pscustomobject][ordered]@{ kayit_zamani = $simdi; tarih = $gun; z_no = $zno.Text.Trim(); internet = ''; gida = ''; toplam = ''; kart = $k.ToString($inv)
+                    nakit = ''; fis_adedi = ''; kasiyer = $kim.Text.Trim(); kullanici = $env:USERNAME; pc = $env:COMPUTERNAME })
+            }
+            if ($nakit) {
+                Yaz 'sayim.csv' ([pscustomobject][ordered]@{ zaman = $simdi; gun = $gun; tur = 'Sayım'; kasiyer = $kim.Text.Trim(); nakit = $n.ToString($inv); not_ = 'gün sonu'; kullanici = $env:USERNAME })
+            }
+            try { $ist = Join-Path $VERI 'istek'; New-Item -ItemType Directory -Force $ist | Out-Null; "gun|$gun|z" | Out-File (Join-Path $ist ((Get-Date -Format 'yyyyMMddHHmmss') + '-gunsonu.txt')) -Encoding utf8 } catch { }
+            $script:gsTamam = $true
+            [Windows.Forms.MessageBox]::Show('Kaydedildi. Teşekkürler, iyi geceler.', 'Tamam', 'OK', 'Information') | Out-Null; $f.Close()
+        } catch { [Windows.Forms.MessageBox]::Show('Kaydedilemedi: ' + $_.Exception.Message, 'Hata', 'OK', 'Error') | Out-Null }
+    })
+    [void]$f.ShowDialog()
+}
 switch ($Mod) {
 'sayim' {
     $f = Form 'Kasa Sayımı' 250
@@ -143,17 +207,14 @@ switch ($Mod) {
     $icinde = if ($esik.Hours -lt 6) { $s -ge $esik -and $s.Hours -lt 6 } else { $s -ge $esik -or $s.Hours -lt 6 }
     if (-not $icinde) { return }
     $gun = ZGunu
-    if (@(Oku 'z.csv' | Where-Object { $_.tarih -eq $gun }).Count) { return }
+    $zVar = @(Oku 'z.csv' | Where-Object { $_.tarih -eq $gun }).Count -gt 0
+    $geceYarisi = ([datetime]::ParseExact($gun, 'yyyy-MM-dd', $null)).AddDays(1).ToString('yyyy-MM-dd HH:mm:ss')
+    $sayimVar = @(Oku 'sayim.csv' | Where-Object { $_.gun -eq $gun -and $_.zaman -ge $geceYarisi }).Count -gt 0   # gece 00:00'dan sonraki sayım = gün sonu
+    if ($zVar -and $sayimVar) { return }
     $m = New-Object Threading.Mutex($false, 'Global\UgurluKafeHatirlat'); if (-not $m.WaitOne(0)) { return }
-    try {
-        $f = Form 'Z raporu girilmedi' 190
-        $l = New-Object Windows.Forms.Label; $l.Location = New-Object Drawing.Point(16, 56); $l.Size = New-Object Drawing.Size(350, 60)
-        $l.Text = "Dünün yazar kasa Z raporu henüz girilmedi.`nZ fişini alıp rakamları girin."; $f.Controls.Add($l)
-        $b = Dugme $f 'Şimdi gir' 128
-        $b.Add_Click({ Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $KOK 'gizli.vbs') + '" "' + (Join-Path $KOK 'zform.ps1') + '"'); $f.Close() })
-        $s = New-Object Windows.Forms.Button; $s.Text = 'Sonra'; $s.Location = New-Object Drawing.Point(16, 128); $s.Size = New-Object Drawing.Size(140, 40); $s.FlatStyle = 'Flat'; $f.Controls.Add($s); $f.CancelButton = $s
-        $s.Add_Click({ $f.Close() })
-        [void]$f.ShowDialog()
-    } finally { $m.ReleaseMutex() }
+    try { Gun-Sonu $gun (-not $zVar) (-not $sayimVar) } finally { $m.ReleaseMutex() }
+}
+'gunsonu' {   # elle açmak için (deneme)
+    $gun = ZGunu; Gun-Sonu $gun $true $true
 }
 }
